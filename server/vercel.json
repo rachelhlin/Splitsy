@@ -1,5 +1,6 @@
 {
   "functions": {
-    "api/agent.ts": { "maxDuration": 60 }
+    "api/agent.ts": { "maxDuration": 60 },
+    "api/rescan.ts": { "maxDuration": 60 }
   }
 }

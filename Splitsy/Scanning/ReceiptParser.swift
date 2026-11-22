@@ -12,16 +12,14 @@ struct ParsedReceipt {
     var total: Decimal?
 }
 
-/// Turns rows of OCR text ("BURGER   12.99") into line items, and picks out
-/// the subtotal, tax and total so the app can check the scan against them.
+// OCR rows -> items, plus subtotal/tax/total for checking the scan
 enum ReceiptParser {
-    /// A price at the end of a row: "12.99", "$12.99", "12,99", "-3.00", "3.00-",
-    /// optionally followed by a tax flag such as "T" or "F".
+    // price at the end of a line: 12.99, $12.99, 12,99, -3.00, 3.00-, maybe a tax flag (T/F)
     private static let priceAtEnd = try! NSRegularExpression(
         pattern: #"(-?)\$?\s?(\d{1,4}[.,]\d{2})(-?)\s*[A-Z]{0,2}\s*$"#
     )
 
-    /// A quantity at the start of a row: "2 Beer", "2x Beer", "2 @ Beer".
+    // leading quantity: "2 Beer", "2x Beer"
     private static let leadingQuantity = try! NSRegularExpression(
         pattern: #"^\d{1,2}\s*[xX@]?\s+(?=\D)"#
     )
@@ -50,7 +48,7 @@ enum ReceiptParser {
                 .trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ".:-*$#")))
             let lower = label.lowercased()
 
-            // Order matters: "subtotal" contains "total", and "total tax" is tax.
+            // check subtotal/tax before total ("subtotal" contains "total")
             if lower.contains("subtotal") || lower.contains("sub total") || lower.contains("sub-total") {
                 receipt.subtotal = price
             } else if lower.contains("tax") {

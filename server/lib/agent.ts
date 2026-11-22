@@ -13,18 +13,18 @@ export interface ChatTurn {
 export interface AgentRequest {
   bill: WireBill;
   message: string;
-  /** Earlier messages in this conversation, so follow-up answers make sense. */
+  // previous turns, for follow-ups
   history?: ChatTurn[];
-  /** Who is typing, so "I" and "me" can be resolved. */
+  // so "I" / "me" can be resolved
   userName?: string;
 }
 
 export interface AgentResponse {
   bill: WireBill;
   reply: string;
-  /** Plain-English list of what changed, shown in the app. */
+  // shown in the app under "what changed"
   actions: string[];
-  /** For evals and cost tracking. The app ignores this. */
+  // for evals, the app ignores it
   stats: { steps: number; inputTokens: number; outputTokens: number; model: string };
 }
 
@@ -42,7 +42,6 @@ How to work:
 
 Your final reply is shown in a small box on a phone. Keep it short: one line per person with their total (e.g. "Rachel $41.12"), then a question if you need one. No markdown headers or bold.`;
 
-/** Runs the agent loop: Claude calls tools until the bill is updated, then replies. */
 export async function runAgent(
   request: AgentRequest,
   client: Pick<Anthropic, "messages"> = new Anthropic(),
@@ -93,7 +92,7 @@ export async function runAgent(
           const output = session.run(call.name, call.input as Record<string, unknown>);
           return { type: "tool_result", tool_use_id: call.id, content: JSON.stringify(output) };
         } catch (error) {
-          // Tell Claude what went wrong so it can fix the call and try again.
+          // send the error back so it can fix the call
           const message = error instanceof ToolError ? error.message : "That tool call failed.";
           if (!(error instanceof ToolError)) console.error(error);
           return { type: "tool_result", tool_use_id: call.id, content: message, is_error: true };
@@ -110,13 +109,13 @@ export async function runAgent(
   };
 }
 
-/** The API needs turns that alternate user/assistant and start with the user. */
+// API wants alternating turns, starting with user
 function cleanHistory(history: ChatTurn[]): Anthropic.MessageParam[] {
   const turns = history
     .filter((t) => (t.role === "user" || t.role === "assistant") && t.text?.trim())
     .slice(-10);
   while (turns.length > 0 && turns[0].role !== "user") turns.shift();
-  // The new request is a user turn, so history has to end with the assistant.
+  // the new message is a user turn, so history has to end on assistant
   while (turns.length > 0 && turns[turns.length - 1].role !== "assistant") turns.pop();
 
   const merged: Anthropic.MessageParam[] = [];

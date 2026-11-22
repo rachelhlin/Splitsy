@@ -53,7 +53,6 @@ struct SummaryView: View {
         }
     }
 
-    /// Plain-text version for pasting into the group chat.
     private func summaryText(_ shares: [PersonShare]) -> String {
         shares.map { share in
             let items = share.lines.map(\.name).joined(separator: ", ")

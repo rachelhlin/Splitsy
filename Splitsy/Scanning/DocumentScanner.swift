@@ -1,9 +1,8 @@
 import SwiftUI
 import VisionKit
 
-/// Apple's document camera: finds the receipt edges, flattens it and fixes the
-/// perspective, which makes OCR much more accurate than a regular photo.
-/// Only works on a real iPhone, not in the Simulator.
+// VisionKit doc camera. It crops and flattens the receipt, which helps OCR a lot.
+// Doesn't work in the simulator.
 struct DocumentScanner: UIViewControllerRepresentable {
     var onScan: ([UIImage]) -> Void
     var onCancel: () -> Void
@@ -24,7 +23,7 @@ struct DocumentScanner: UIViewControllerRepresentable {
 
         func documentCameraViewController(_ controller: VNDocumentCameraViewController,
                                           didFinishWith scan: VNDocumentCameraScan) {
-            // Long receipts can be scanned as several pages.
+            // long receipts can be multiple pages
             let pages = (0..<scan.pageCount).map { scan.imageOfPage(at: $0) }
             parent.onScan(pages)
         }

@@ -1,19 +1,13 @@
 import { type AgentRequest, runAgent } from "../lib/agent.js";
+import { checkSecret, json, readJson } from "../lib/http.js";
 
-// POST /api/agent  —  { bill, message, history?, userName? }  →  { bill, reply, actions }
+// POST /api/agent { bill, message, history?, userName? }
 export async function POST(request: Request): Promise<Response> {
-  // A shared secret the app sends, so strangers can't run up your API bill.
-  const secret = process.env.SPLITSY_APP_SECRET;
-  if (secret && request.headers.get("x-splitsy-secret") !== secret) {
-    return json({ error: "Unauthorized" }, 401);
-  }
+  const denied = checkSecret(request);
+  if (denied) return denied;
 
-  let body: AgentRequest;
-  try {
-    body = await request.json();
-  } catch {
-    return json({ error: "The request body must be JSON." }, 400);
-  }
+  const body = await readJson<AgentRequest>(request);
+  if (!body) return json({ error: "The request body must be JSON." }, 400);
 
   const problem = validate(body);
   if (problem) return json({ error: problem }, 400);
@@ -27,7 +21,7 @@ export async function POST(request: Request): Promise<Response> {
 }
 
 function validate(body: AgentRequest): string | null {
-  if (!body || typeof body !== "object") return "Missing request body.";
+  if (typeof body !== "object") return "Missing request body.";
   if (typeof body.message !== "string" || !body.message.trim()) return "Say what everyone had.";
   if (body.message.length > 1000) return "That message is too long.";
   const bill = body.bill;
@@ -35,9 +29,3 @@ function validate(body: AgentRequest): string | null {
   if (bill.items.length > 100 || bill.people.length > 30) return "That bill is too big.";
   return null;
 }
-
-const json = (data: unknown, status = 200) =>
-  new Response(JSON.stringify(data), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });

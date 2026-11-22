@@ -1,5 +1,4 @@
-// The bill as the iPhone app sends it. Money is sent as strings ("12.99")
-// so no precision is lost converting between Swift's Decimal and JSON numbers.
+// wire format from the app (money as strings to avoid float issues)
 export interface WireItem {
   id: string;
   name: string;
@@ -21,7 +20,7 @@ export interface WireBill {
   customTip: string;
 }
 
-// Inside the server, money is whole cents so the math is exact.
+// everything's in cents internally
 export interface Item {
   id: string;
   name: string;
@@ -81,7 +80,7 @@ export function toWire(bill: Bill): WireBill {
 export const subtotalCents = (bill: Bill): number =>
   bill.items.reduce((sum, it) => sum + it.priceCents, 0);
 
-/** Tip is on the pre-tax subtotal, same as the app. */
+// pre-tax, same as the app
 export function tipCents(bill: Bill): number {
   return bill.usesCustomTip
     ? bill.customTipCents
@@ -103,12 +102,7 @@ export interface Split {
   billTotal: string;
 }
 
-/**
- * Same rules as the app: each person pays for their items (shared items split
- * evenly), plus tax and tip in proportion to their share of the subtotal.
- * Totals are rounded so they add up exactly, with leftover pennies going to
- * whoever lost the most to rounding.
- */
+// same math as Bill.shares() in the app
 export function computeSplit(bill: Bill): Split {
   const subtotal = subtotalCents(bill);
   const tip = tipCents(bill);
@@ -146,7 +140,7 @@ export function computeSplit(bill: Bill): Split {
   };
 }
 
-/** Rounds amounts (in fractional cents) to whole cents that add up to the rounded total. */
+// largest remainder: leftover pennies go to whoever got rounded down the most
 export function allocateCents(amounts: number[]): number[] {
   const target = Math.round(amounts.reduce((a, b) => a + b, 0));
   const result = amounts.map((a) => Math.floor(a + 1e-9));

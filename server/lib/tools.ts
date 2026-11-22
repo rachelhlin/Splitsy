@@ -2,7 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { randomUUID } from "node:crypto";
 import { type Bill, computeSplit, dollars, subtotalCents, tipCents, toCents } from "./bill.js";
 
-/** The tools Claude can call. Claude decides *who* had *what*; all money math happens in code. */
+// Claude decides who had what, all the math happens in code
 export const tools: Anthropic.Tool[] = [
   {
     name: "add_people",
@@ -71,10 +71,7 @@ export const tools: Anthropic.Tool[] = [
 
 export class ToolError extends Error {}
 
-/**
- * Holds the bill while the agent works on it. Claude sees short ids (i1, p1)
- * instead of long UUIDs, which it copies much more reliably.
- */
+// Claude sees short ids (i1, p1) instead of UUIDs, it copies them way more reliably
 export class BillSession {
   readonly actions: string[] = [];
   private readonly realId = new Map<string, string>();
@@ -113,7 +110,6 @@ export class BillSession {
     return id;
   }
 
-  /** The bill as Claude sees it at the start of the request. */
   view() {
     return {
       people: this.bill.people.map((p) => ({ id: this.shortId.get(p.id), name: p.name })),
@@ -131,7 +127,6 @@ export class BillSession {
     };
   }
 
-  /** Runs one tool call and returns the result Claude will see. */
   run(name: string, input: Record<string, unknown>): unknown {
     switch (name) {
       case "add_people":
@@ -169,7 +164,7 @@ export class BillSession {
     if (!Array.isArray(assignments) || assignments.length === 0) {
       throw new ToolError("assignments must be a non-empty list");
     }
-    // Check everything first, so a bad id doesn't leave the bill half-changed.
+    // validate everything first so a bad id doesn't half-apply
     const resolved = assignments.map((a) => ({
       item: this.item(a.item_id),
       people: [...new Set((a.person_ids ?? []).map((p) => this.person(p)))],
@@ -209,7 +204,7 @@ export class BillSession {
       return { tip: dollars(tipCents(this.bill)) };
     }
 
-    // A percent of only some items becomes a fixed amount, which the app already supports.
+    // tip on only some items gets stored as a fixed amount
     const excludedCents = excluded.reduce((sum, it) => sum + it.priceCents, 0);
     const base = subtotalCents(this.bill) - excludedCents;
     this.bill.usesCustomTip = true;
