@@ -47,7 +47,7 @@ enum ReceiptParser {
             if isNegative { price = -price }
 
             let label = ns.substring(to: match.range.location)
-                .trimmingCharacters(in: CharacterSet.whitespaces.union(.punctuationCharacters))
+                .trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ".:-*$#")))
             let lower = label.lowercased()
 
             // Order matters: "subtotal" contains "total", and "total tax" is tax.
