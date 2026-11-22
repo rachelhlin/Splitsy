@@ -15,6 +15,14 @@ iPhone app ──(bill + message)──▶ POST /api/agent ──▶ Claude (too
 - **Short ids.** Claude sees `i1` / `p1` instead of UUIDs and the server maps them back, which keeps it from copying ids wrong.
 - **Errors go back to Claude.** A bad id returns a tool error listing the valid ids, so Claude can fix its call. Assignments are validated before anything changes.
 
+## Self-checking receipt scans
+
+`POST /api/rescan` is called when the phone's OCR doesn't add up to the receipt's printed subtotal.
+Claude reads the photo and returns items through a forced `submit_receipt` tool call. The server
+then checks the answer: if the items don't add up to the subtotal, it tells Claude how far off it is
+("your items add up to $81.00, but the subtotal is $84.24") and asks it to look again, up to 3 times.
+This defaults to Sonnet for accuracy; set `RESCAN_MODEL` to change it.
+
 ## Run locally
 
 ```bash

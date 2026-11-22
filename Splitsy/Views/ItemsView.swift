@@ -9,6 +9,13 @@ struct ItemsView: View {
     @State private var isScanning = false
     @State private var errorMessage: String?
 
+    // kept so we can send the photo to Claude if the totals don't match
+    @State private var lastPages: [UIImage] = []
+    @State private var lastRows: [String] = []
+    @State private var isFixing = false
+    @State private var fixNote: String?
+    @State private var receiptBeforeFix: ParsedReceipt?
+
     var body: some View {
         @Bindable var bill = bill
 
@@ -28,15 +35,35 @@ struct ItemsView: View {
                     }
                     .buttonStyle(.bordered)
                 }
+                .disabled(isScanning || isFixing)
+
                 if isScanning {
                     ProgressView("Reading receipt…")
+                }
+                if isFixing {
+                    ProgressView("Numbers don't add up. Double-checking with AI…")
                 }
                 if let errorMessage {
                     Text(errorMessage).foregroundStyle(.red)
                 }
             }
 
-            if let diff = bill.scanMismatch, let printed = bill.printedSubtotal {
+            if let fixNote {
+                Section {
+                    HStack(alignment: .top) {
+                        Label(fixNote, systemImage: "sparkles")
+                            .font(.subheadline)
+                        Spacer()
+                        if receiptBeforeFix != nil {
+                            Button("Undo", action: undoFix)
+                                .font(.subheadline.weight(.semibold))
+                                .buttonStyle(.borderless)
+                        }
+                    }
+                }
+            }
+
+            if let diff = bill.scanMismatch, let printed = bill.printedSubtotal, !isFixing {
                 Section {
                     Label {
                         Text("Items add up to \(bill.subtotal, format: .usd), but the receipt says \(printed, format: .usd) (off by \(diff, format: .usd)). Check for a misread or missing item.")
@@ -44,6 +71,12 @@ struct ItemsView: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                     }
                     .foregroundStyle(.orange)
+
+                    if !lastPages.isEmpty {
+                        Button("Re-read with AI", systemImage: "sparkles") {
+                            Task { await fixWithAI() }
+                        }
+                    }
                 }
             }
 
@@ -72,12 +105,18 @@ struct ItemsView: View {
         .navigationTitle("Splitsy")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button("Clear", role: .destructive) { bill.reset() }
-                    .disabled(bill.items.isEmpty && bill.people.isEmpty)
+                Button("Clear", role: .destructive) {
+                    bill.reset()
+                    lastPages = []
+                    lastRows = []
+                    fixNote = nil
+                    receiptBeforeFix = nil
+                }
+                .disabled(bill.items.isEmpty && bill.people.isEmpty)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink("Next") { PeopleView() }
-                    .disabled(bill.items.isEmpty)
+                    .disabled(bill.items.isEmpty || isFixing)
             }
         }
         .fullScreenCover(isPresented: $showingCamera) {
@@ -106,25 +145,84 @@ struct ItemsView: View {
     private func scan(_ pages: [UIImage]) async {
         isScanning = true
         errorMessage = nil
-        defer { isScanning = false }
+        fixNote = nil
+        receiptBeforeFix = nil
 
+        var rows: [String] = []
         do {
-            var rows: [String] = []
             for page in pages {
                 rows += try await ReceiptScanner.recognizeRows(in: page)
             }
-            #if DEBUG
-            print("OCR rows:\n" + rows.joined(separator: "\n"))
-            #endif
+        } catch {
+            isScanning = false
+            errorMessage = "Scan failed: \(error.localizedDescription)"
+            return
+        }
+        #if DEBUG
+        print("OCR rows:\n" + rows.joined(separator: "\n"))
+        #endif
 
-            let receipt = ReceiptParser.parse(rows)
-            if receipt.items.isEmpty {
-                errorMessage = "Couldn't find any items. Try a flatter, brighter photo, or add them by hand."
+        lastPages = pages
+        lastRows = rows
+        let receipt = ReceiptParser.parse(rows)
+        bill.load(receipt)
+        isScanning = false
+
+        // nothing found or totals don't match -> let Claude read it
+        if receipt.items.isEmpty || bill.scanMismatch != nil {
+            await fixWithAI()
+        }
+    }
+
+    private func fixWithAI() async {
+        guard !lastPages.isEmpty else { return }
+        isFixing = true
+        errorMessage = nil
+        defer { isFixing = false }
+
+        let before = currentReceipt()
+        do {
+            let result = try await ReceiptFixer.fix(pages: lastPages, ocrRows: lastRows)
+            guard !result.receipt.items.isEmpty else {
+                errorMessage = "AI couldn't find any items either. Add them by hand."
+                return
+            }
+            receiptBeforeFix = before
+            withAnimation { bill.load(result.receipt) }
+
+            if result.verified {
+                let retries = result.attempts > 1 ? " (it took \(result.attempts) tries to get it right)" : ""
+                fixNote = "AI re-read the receipt. The items now match the subtotal\(retries)."
+            } else if result.receipt.subtotal == nil {
+                fixNote = "AI re-read the receipt, but there's no subtotal printed to check against. Give the items a quick look."
             } else {
-                bill.load(receipt)
+                fixNote = "AI re-read the receipt, but the items still don't match the subtotal. Check them below."
             }
         } catch {
-            errorMessage = "Scan failed: \(error.localizedDescription)"
+            if before.items.isEmpty {
+                errorMessage = "Couldn't find any items. Try a flatter, brighter photo, or add them by hand."
+            } else {
+                errorMessage = "Couldn't double-check with AI: \(error.localizedDescription)"
+            }
         }
+    }
+
+    private func undoFix() {
+        guard let previous = receiptBeforeFix else { return }
+        withAnimation {
+            bill.load(previous)
+            receiptBeforeFix = nil
+            fixNote = nil
+        }
+    }
+
+    // snapshot for undo
+    private func currentReceipt() -> ParsedReceipt {
+        var receipt = ParsedReceipt()
+        receipt.items = bill.items.map { ParsedReceipt.Item(name: $0.name, price: $0.price) }
+        receipt.subtotal = bill.printedSubtotal
+        receipt.tax = bill.tax
+        receipt.total = bill.printedTotal
+        return receipt
     }
 }

@@ -1,9 +1,9 @@
-// Try the agent from your terminal, no app needed:
+// quick manual test without the app:
 //   npm run try -- "I had the steak, Sam and Priya split the pancakes, everyone shares the rest, 20% tip"
 import { computeSplit, fromWire, type WireBill } from "../lib/bill.js";
 import { runAgent } from "../lib/agent.js";
 
-// The Morning Glory receipt.
+// morning glory receipt
 const bill: WireBill = {
   items: [
     { id: "A1", name: "N/A Belini", price: "9.00", assignees: [] },

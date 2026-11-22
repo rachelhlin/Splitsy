@@ -1,6 +1,4 @@
-// Runs offline: Claude is replaced by a scripted fake, so these test the tools,
-// the money math and the agent loop without an API key.
-//   npm test
+// claude is mocked, no API key needed
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -52,7 +50,7 @@ test("bad ids are rejected without changing anything", () => {
 });
 
 test("agent loop: add a person, assign items, check the split, reply", async () => {
-  // Each entry is one Claude response, in order.
+  // one entry per claude response
   const script: Partial<Anthropic.Message>[] = [
     toolCall("add_people", { names: ["Priya"] }),
     toolCall("set_assignments", {
@@ -62,7 +60,7 @@ test("agent loop: add a person, assign items, check the split, reply", async () 
         { item_id: "i2", person_ids: ["p2", "p3"] },
         { item_id: "i3", person_ids: ["p1", "p2", "p3"] },
         { item_id: "i5", person_ids: ["p1", "p2", "p3"] },
-        { item_id: "i99", person_ids: ["p1"] }, // a mistake Claude has to recover from
+        { item_id: "i99", person_ids: ["p1"] }, // bad id, should recover
       ],
     }),
     toolCall("set_assignments", {
@@ -99,9 +97,9 @@ test("agent loop: add a person, assign items, check the split, reply", async () 
   );
 
   assert.equal(script.length, 0);
-  assert.match(seenToolResults[1], /Unknown item id "i99"/); // error went back to Claude
+  assert.match(seenToolResults[1], /Unknown item id "i99"/); // error got sent back
   assert.equal(result.bill.people.length, 3);
-  assert.deepEqual(result.bill.items[1].assignees.length, 2); // pancakes shared by Sam and Priya
+  assert.deepEqual(result.bill.items[1].assignees.length, 2); // sam + priya
   assert.ok(result.actions.includes("Added Priya"));
   assert.match(result.reply, /Rachel/);
 

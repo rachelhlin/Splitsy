@@ -9,7 +9,6 @@ extension FormatStyle where Self == Decimal.FormatStyle.Currency {
     static var usd: Self { .currency(code: "USD") }
 }
 
-/// Editable dollar amount, right-aligned, with a number pad.
 struct MoneyField: View {
     @Binding var value: Decimal
 
@@ -21,7 +20,6 @@ struct MoneyField: View {
     }
 }
 
-/// A tappable name chip, filled in when that person is on the item.
 struct PersonChip: View {
     let name: String
     let color: Color

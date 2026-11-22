@@ -7,53 +7,48 @@ enum ReceiptScanner {
         var errorDescription: String? { "That image couldn't be read." }
     }
 
-    /// Runs Apple Vision text recognition and returns the receipt as rows of text,
-    /// top to bottom, e.g. ["BURGER  12.99", "FRIES  4.50", "SUBTOTAL  17.49"].
+    // returns lines top to bottom, e.g. ["BURGER  12.99", "FRIES  4.50"]
     static func recognizeRows(in image: UIImage) async throws -> [String] {
         guard let cgImage = image.cgImage else { throw ScanError.unreadableImage }
         let orientation = CGImagePropertyOrientation(image.imageOrientation)
 
-        // Vision's coordinates are for the upright image, so swap width and height
-        // when the photo is stored sideways (common for iPhone photos).
+        // vision's coords are for the upright image, so swap w/h for sideways photos
         let isSideways = [.left, .right, .leftMirrored, .rightMirrored].contains(orientation)
         let imageSize = isSideways
             ? CGSize(width: cgImage.height, height: cgImage.width)
             : CGSize(width: cgImage.width, height: cgImage.height)
 
-        // Vision is slow on big photos, so keep it off the main thread.
+        // slow on full-res photos, keep it off main
         return try await Task.detached(priority: .userInitiated) {
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = false  // item names are abbreviations, not words
+            request.usesLanguageCorrection = false  // receipts are mostly abbreviations
             let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation)
             try handler.perform([request])
             return ReceiptScanner.groupIntoRows(request.results ?? [], imageSize: imageSize)
         }.value
     }
 
-    /// Vision returns "BURGER" and "12.99" as separate pieces when they're far apart,
-    /// so pieces on the same printed line are joined back into one row, left to right.
-    ///
-    /// Receipts are rarely photographed perfectly straight. On a tilted receipt the
-    /// price sits lower than its item name, so first we measure the tilt from the
-    /// angle of the text boxes and rotate everything level before grouping.
+    // Vision gives separate boxes for "BURGER" and "12.99", so this joins boxes on the same line.
+    // On a tilted photo the price sits lower than its name and ends up on the wrong row, so
+    // estimate the tilt first and rotate everything level.
     nonisolated static func groupIntoRows(_ observations: [VNRecognizedTextObservation],
                                           imageSize: CGSize) -> [String] {
-        // Vision uses 0–1 coordinates; convert to pixels so angles are real angles.
+        // normalized -> pixels, otherwise the aspect ratio skews the angles
         func toPixels(_ p: CGPoint) -> CGPoint {
             CGPoint(x: p.x * imageSize.width, y: p.y * imageSize.height)
         }
 
-        // 1. Estimate the tilt: the median slope of each text box's bottom edge.
+        // tilt = median angle of the boxes' bottom edges
         let angles: [CGFloat] = observations.compactMap { observation in
             let left = toPixels(observation.bottomLeft)
             let right = toPixels(observation.bottomRight)
-            guard right.x - left.x > 40 else { return nil }  // too short to measure reliably
+            guard right.x - left.x > 40 else { return nil }  // short boxes give noisy angles
             return atan2(right.y - left.y, right.x - left.x)
         }.sorted()
         let tilt = angles.isEmpty ? 0 : angles[angles.count / 2]
 
-        // 2. Rotate every box by the opposite angle so printed lines become level.
+        // rotate level
         let cosine = cos(-tilt), sine = sin(-tilt)
         func level(_ p: CGPoint) -> CGPoint {
             let q = toPixels(p)
@@ -70,7 +65,7 @@ enum ReceiptScanner {
                 return (text, min(bl.x, tl.x), midY, max(height, 1))
             }
 
-        // 3. Group pieces into rows, top to bottom. (Vision's y axis points up.)
+        // group into rows (y points up in vision)
         let topToBottom = pieces.sorted { $0.midY > $1.midY }
         var rows: [[(text: String, minX: CGFloat, midY: CGFloat, height: CGFloat)]] = []
         for piece in topToBottom {

@@ -1,7 +1,7 @@
 import Foundation
 
-// What the app and server send each other. Must match server/lib/bill.ts and server/lib/agent.ts.
-// Money is sent as strings ("12.99") so nothing is lost converting Decimal to JSON numbers.
+// keep in sync with server/lib/bill.ts and server/lib/agent.ts
+// money goes over as strings to avoid Decimal -> Double rounding
 
 struct WireItem: Codable {
     var id: String
@@ -26,7 +26,7 @@ struct WireBill: Codable {
 
 struct ChatTurn: Codable, Identifiable {
     var id = UUID()
-    var role: String  // "user" or "assistant"
+    var role: String  // "user" | "assistant"
     var text: String
 
     enum CodingKeys: String, CodingKey { case role, text }
@@ -64,7 +64,7 @@ extension Bill {
         )
     }
 
-    /// Loads the bill the agent sent back. People already on the bill keep their colors.
+    // existing people keep their colors
     func apply(_ wire: WireBill) {
         var updatedPeople: [Person] = []
         for incoming in wire.people {

@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// The chat box at the bottom of the assign screen: describe who had what,
-/// and the agent assigns the items.
+// chat box on the assign screen
 struct AgentBar: View {
     @Environment(Bill.self) private var bill
     @AppStorage("userName") private var userName = ""
@@ -35,6 +34,17 @@ struct AgentBar: View {
                     .textFieldStyle(.roundedBorder)
                     .submitLabel(.done)
                     .onSubmit(saveName)
+            } else {
+                HStack(spacing: 4) {
+                    Text("Splitting as \(userName)")
+                    Button("Change") {
+                        nameDraft = userName
+                        userName = ""
+                    }
+                    .buttonStyle(.borderless)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
 
             HStack(alignment: .bottom, spacing: 8) {

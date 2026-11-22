@@ -1,10 +1,9 @@
-// Runs every eval case through the real agent and scores the results.
-//
+// runs the eval cases against the real model
 //   npm run eval                                  # all cases, default model
 //   npm run eval -- --model claude-sonnet-5-5     # compare another model
-//   npm run eval -- --runs 3                      # run each case 3 times (checks consistency)
+//   npm run eval -- --runs 3                      # run each case 3 times
 //   npm run eval -- --only bar-ambiguous          # one case
-//   npm run eval -- --check                       # check the cases themselves, no API calls
+//   npm run eval -- --check                       # just validate the cases
 import { mkdirSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { type AgentResponse, DEFAULT_MODEL, runAgent } from "../lib/agent.js";
@@ -29,7 +28,6 @@ interface Score {
   problems: string[];
 }
 
-// ---------- Scoring ----------
 
 const key = (names: string[]) => names.map((n) => n.trim().toLowerCase()).sort().join(" + ") || "(nobody)";
 
@@ -40,7 +38,6 @@ function score(c: EvalCase, bill: WireBill, reply: string): Score {
   const actual = (id: string) => key((bill.items.find((it) => it.id === id)?.assignees ?? []).map(nameOf));
   const expected = (id: string) => key(c.expect.items[id] ?? []);
 
-  // Items
   let itemsCorrect = 0;
   const grouped = new Set((c.expect.sameItems ?? []).flat());
   for (const group of c.expect.sameItems ?? []) {
@@ -55,12 +52,11 @@ function score(c: EvalCase, bill: WireBill, reply: string): Score {
     else problems.push(`${item.name}: got ${actual(item.id)}, expected ${expected(item.id)}`);
   }
 
-  // People
   if (c.expect.people && key(bill.people.map((p) => p.name)) !== key(c.expect.people)) {
     problems.push(`people: got ${key(bill.people.map((p) => p.name))}, expected ${key(c.expect.people)}`);
   }
 
-  // Tip and tax (compared in cents, however the agent chose to set them)
+  // compare in cents, doesn't matter how the agent set it
   const start = fromWire(c.bill);
   const end = fromWire(bill);
   let wantTip = tipCents(start);
@@ -75,10 +71,9 @@ function score(c: EvalCase, bill: WireBill, reply: string): Score {
   const wantTax = c.expect.tax !== undefined ? toCents(c.expect.tax) : start.taxCents;
   if (end.taxCents !== wantTax) problems.push(`tax: got $${(end.taxCents / 100).toFixed(2)}, expected $${(wantTax / 100).toFixed(2)}`);
 
-  // Asking
   if (c.expect.asks && !reply.includes("?")) problems.push("should have asked a question");
 
-  // Any total quoted in the reply ("Rachel $41.12") must match the real split.
+  // any total quoted in the reply has to match the real split
   let replyNumbersOk = true;
   for (const person of computeSplit(end).people) {
     const escaped = person.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -92,7 +87,7 @@ function score(c: EvalCase, bill: WireBill, reply: string): Score {
   return { pass: problems.length === 0, itemsCorrect, itemsTotal: c.bill.items.length, replyNumbersOk, problems };
 }
 
-// ---------- Check mode: make sure every case is well-formed ----------
+// --check
 
 function checkCases(list: EvalCase[]) {
   let ok = true;
@@ -106,7 +101,7 @@ function checkCases(list: EvalCase[]) {
     for (const id of Object.keys(c.expect.items)) if (!itemIds.includes(id)) fail(`expect.items has unknown ${id}`);
     for (const id of (c.expect.sameItems ?? []).flat()) if (!itemIds.includes(id)) fail(`sameItems has unknown ${id}`);
 
-    // Build the perfect answer and make sure it scores 100%.
+    // a perfect answer should score 100%
     const names = new Set([...c.bill.people.map((p) => p.name), ...(c.expect.people ?? []), ...Object.values(c.expect.items).flat()]);
     const people = [...names].map((name) => ({ id: `P-${name}`, name }));
     const perfect: WireBill = {
@@ -129,8 +124,6 @@ function checkCases(list: EvalCase[]) {
   console.log(ok ? `✓ All ${list.length} cases are well-formed.` : "\nFix the cases above.");
   process.exit(ok ? 0 : 1);
 }
-
-// ---------- Run ----------
 
 async function main() {
   const selected = args.only ? cases.filter((c) => c.id === args.only) : cases;
@@ -163,7 +156,6 @@ async function main() {
   }
   await Promise.all(Array.from({ length: Number(args.concurrency) }, worker));
 
-  // Summary
   const n = results.length;
   const ok = results.filter((r) => !r.error);
   const pct = (x: number, total: number) => `${((100 * x) / Math.max(total, 1)).toFixed(0)}%`;

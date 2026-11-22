@@ -1,33 +1,28 @@
-// Test cases for the Splitsy agent. Each one is a bill, what the user typed,
-// and the correct result. Add a case whenever you find a message the agent gets wrong.
+// add a case whenever the agent gets something wrong
 import type { ChatTurn } from "../lib/agent.js";
 import type { WireBill } from "../lib/bill.js";
 
 export interface EvalCase {
   id: string;
-  /** What this case is testing. */
   tests: string;
   bill: WireBill;
   message: string;
   userName?: string;
   history?: ChatTurn[];
   expect: {
-    /** Who should have each item at the end (by name). Every item must be listed. */
+    // final assignees by name, every item required
     items: Record<string, string[]>;
-    /** Items that are interchangeable, like two identical IPAs: only the combination has to match. */
+    // interchangeable items (two IPAs), only the combination has to match
     sameItems?: string[][];
-    /** Everyone who should be on the bill at the end. */
     people?: string[];
-    /** Expected tip. If left out, the tip must not change. */
+    // omitted = tip shouldn't change
     tip?: { percent: number; exclude?: string[] } | { amount: number };
-    /** Expected tax. If left out, the tax must not change. */
+    // omitted = tax shouldn't change
     tax?: number;
-    /** The agent should ask a question instead of guessing. */
+    // should ask instead of guessing
     asks?: boolean;
   };
 }
-
-// ---------- Receipts ----------
 
 interface BillOptions {
   people?: string[];
@@ -36,7 +31,7 @@ interface BillOptions {
   tipPercent?: string;
 }
 
-/** Items get ids A1, A2, ... in order. People get ids from their names. */
+// items get ids A1, A2...; people get P-<name>
 function bill(items: [name: string, price: string][], opts: BillOptions = {}): WireBill {
   const people = (opts.people ?? []).map((name) => ({ id: `P-${name}`, name }));
   return {
@@ -54,7 +49,7 @@ function bill(items: [name: string, price: string][], opts: BillOptions = {}): W
   };
 }
 
-// The real Morning Glory receipt.
+// real receipt
 const brunchItems: [string, string][] = [
   ["N/A Belini", "9.00"],        // A1
   ["Souffle Pancakes", "34.00"], // A2
@@ -101,10 +96,8 @@ const coffee = (opts: BillOptions = {}) =>
 const R = "Rachel", S = "Sam", J = "Jordan", P = "Priya";
 const AL = "Alex", B = "Ben", C = "Chloe";
 
-// ---------- Cases ----------
-
 export const cases: EvalCase[] = [
-  // --- Brunch ---
+  // brunch
   {
     id: "brunch-demo",
     tests: "the demo: a new person, shared items, a fee, a tip",
@@ -200,7 +193,7 @@ export const cases: EvalCase[] = [
     expect: { items: { A1: [R], A2: [S], A3: [S], A4: [R], A5: [R, S] } },
   },
 
-  // --- Bar ---
+  // bar
   {
     id: "bar-duplicates",
     tests: "two identical items going to different people",
@@ -265,7 +258,7 @@ export const cases: EvalCase[] = [
     },
   },
 
-  // --- Thai dinner for four ---
+  // thai, 4 people
   {
     id: "thai-everyone-different",
     tests: "four people, each with their own items",
@@ -328,7 +321,7 @@ export const cases: EvalCase[] = [
     },
   },
 
-  // --- Coffee, nobody on the bill yet ---
+  // coffee, nobody on the bill yet
   {
     id: "coffee-add-everyone",
     tests: "adds the user and friends when nobody is on the bill",

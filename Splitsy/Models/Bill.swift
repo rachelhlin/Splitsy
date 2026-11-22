@@ -27,7 +27,6 @@ struct LineItem: Identifiable, Hashable {
     }
 }
 
-/// What one person owes, with the breakdown shown on the summary screen.
 struct PersonShare: Identifiable {
     struct Line: Identifiable {
         let id = UUID()
@@ -54,18 +53,18 @@ final class Bill {
     var usesCustomTip = false
     var customTip: Decimal = 0
 
-    /// Totals printed on the receipt, if the scanner found them. Used to sanity-check the scan.
+    // printed on the receipt (if OCR found them), used to check the scan
     var printedSubtotal: Decimal?
     var printedTotal: Decimal?
 
-    /// Each new person gets the next color, so colors stay unique after deletions.
+    // keeps colors unique after someone's removed
     var nextColorIndex = 0
 
     // MARK: Totals
 
     var subtotal: Decimal { items.reduce(0) { $0 + $1.price } }
 
-    /// Tip is calculated on the pre-tax subtotal.
+    // tip is on the pre-tax subtotal
     var tip: Decimal {
         usesCustomTip ? customTip : (subtotal * tipPercent / 100).roundedToCents()
     }
@@ -74,8 +73,7 @@ final class Bill {
 
     var unassignedItems: [LineItem] { items.filter { $0.assignees.isEmpty } }
 
-    /// How far the scanned items are from the subtotal printed on the receipt.
-    /// nil when they match, or when no printed subtotal was found.
+    // nil if it matches or there's no printed subtotal
     var scanMismatch: Decimal? {
         guard let printed = printedSubtotal else { return nil }
         let diff = printed - subtotal
@@ -114,7 +112,6 @@ final class Bill {
         }
     }
 
-    /// Splits an item between everyone, or clears it if everyone is already on it.
     func toggleEveryone(on item: LineItem) {
         guard let i = items.firstIndex(where: { $0.id == item.id }) else { return }
         let everyone = Set(people.map(\.id))
@@ -135,9 +132,7 @@ final class Bill {
 
     // MARK: Splitting
 
-    /// Each person pays for their items (shared items split evenly), plus tax and tip
-    /// in proportion to their share of the subtotal. Totals are rounded so they add up
-    /// to the bill exactly, with no missing or extra pennies.
+    // shared items split evenly, tax + tip proportional to each person's subtotal
     func shares() -> [PersonShare] {
         var subtotals: [UUID: Decimal] = [:]
         var lines: [UUID: [PersonShare.Line]] = [:]
@@ -178,7 +173,7 @@ final class Bill {
 // MARK: - Money helpers
 
 extension Decimal {
-    /// 0.01, built exactly. (Writing `0.01` as a literal goes through Double and isn't exact.)
+    // a 0.01 literal goes through Double and isn't exact
     static let cent = Decimal(sign: .plus, exponent: -2, significand: 1)
 
     func roundedToCents(_ mode: NSDecimalNumber.RoundingMode = .plain) -> Decimal {
@@ -188,8 +183,7 @@ extension Decimal {
         return result
     }
 
-    /// Rounds each amount to cents so the results add up exactly to the rounded total.
-    /// Leftover pennies go to whoever lost the most to rounding (largest-remainder method).
+    // largest remainder rounding, so everyone's totals add up to the bill exactly
     static func allocateCents(_ amounts: [Decimal]) -> [Decimal] {
         guard !amounts.isEmpty else { return [] }
         let target = amounts.reduce(0, +).roundedToCents()
