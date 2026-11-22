@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["api", "lib", "scripts", "tests"]
+  "include": ["api", "lib", "scripts", "tests", "evals"]
 }

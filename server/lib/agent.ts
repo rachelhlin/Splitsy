@@ -24,6 +24,8 @@ export interface AgentResponse {
   reply: string;
   /** Plain-English list of what changed, shown in the app. */
   actions: string[];
+  /** For evals and cost tracking. The app ignores this. */
+  stats: { steps: number; inputTokens: number; outputTokens: number; model: string };
 }
 
 const SYSTEM_PROMPT = `You are the bill-splitting assistant inside Splitsy, an iPhone app. The user describes who had what, and you update the bill with your tools.
@@ -60,6 +62,7 @@ export async function runAgent(
   ];
 
   let reply = "";
+  const stats = { steps: 0, inputTokens: 0, outputTokens: 0, model };
   for (let step = 0; step < MAX_STEPS; step++) {
     const response = await client.messages.create({
       model,
@@ -68,6 +71,9 @@ export async function runAgent(
       tools,
       messages,
     });
+    stats.steps++;
+    stats.inputTokens += response.usage?.input_tokens ?? 0;
+    stats.outputTokens += response.usage?.output_tokens ?? 0;
     messages.push({ role: "assistant", content: response.content });
 
     if (response.stop_reason !== "tool_use") {
@@ -99,6 +105,7 @@ export async function runAgent(
     bill: toWire(session.bill),
     reply: reply || "I updated what I could, but couldn't finish. Check the assignments below.",
     actions: session.actions,
+    stats,
   };
 }
 

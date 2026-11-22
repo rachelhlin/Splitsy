@@ -25,6 +25,24 @@ npm test                    # offline tests, no API key needed
 npm run try -- "I had the steak, Sam and Priya split the pancakes, everyone shares the rest"
 ```
 
+## Evals
+
+`evals/cases.ts` has 24 test cases with known correct answers: shared items, duplicate items,
+new people, typos, tip exclusions, follow-up corrections, and ambiguous messages where the
+agent should ask instead of guessing. `npm run eval` runs them all against the real model and scores:
+
+- **Cases passed**: every item, person, tip and tax exactly right
+- **Item accuracy**: individual items assigned correctly
+- **Totals in reply right**: any total Claude quotes matches the real split
+- **Speed and tokens** per split
+
+```bash
+npm run eval                                 # default model
+npm run eval -- --model claude-sonnet-5-5    # compare models
+npm run eval -- --runs 3                     # check consistency
+npm run eval -- --check                      # validate the cases, no API calls
+```
+
 ## Deploy to Vercel
 
 1. In Vercel: **Add New → Project**, import this repo, and set **Root Directory** to `server`.
