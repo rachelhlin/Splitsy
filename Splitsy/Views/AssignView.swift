@@ -1,0 +1,65 @@
+import SwiftUI
+
+struct AssignView: View {
+    @Environment(Bill.self) private var bill
+
+    var body: some View {
+        List {
+            Section {
+                Text("Tap who had each item. Tap more than one person to split it.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            ForEach(bill.items) { item in
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(item.name.isEmpty ? "Item" : item.name).font(.headline)
+                        Spacer()
+                        Text(item.price, format: .usd).monospacedDigit()
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack {
+                            ForEach(bill.people) { person in
+                                PersonChip(
+                                    name: person.name,
+                                    color: person.color,
+                                    selected: item.assignees.contains(person.id)
+                                ) {
+                                    bill.toggle(person, on: item)
+                                }
+                            }
+                            if bill.people.count > 1 {
+                                PersonChip(
+                                    name: "Everyone",
+                                    color: .gray,
+                                    selected: item.assignees.count == bill.people.count
+                                ) {
+                                    bill.toggleEveryone(on: item)
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        }
+        .navigationTitle("Who had what?")
+        .safeAreaInset(edge: .bottom) {
+            if !bill.unassignedItems.isEmpty {
+                Text("\(bill.unassignedItems.count) item(s) still unassigned")
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.orange.opacity(0.15), in: Capsule())
+                    .foregroundStyle(.orange)
+                    .padding(.bottom, 8)
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink("Next") { TaxTipView() }
+            }
+        }
+    }
+}
