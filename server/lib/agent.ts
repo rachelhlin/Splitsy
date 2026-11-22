@@ -34,6 +34,7 @@ How to work:
 - Use the item ids (i1, i2...) and person ids (p1, p2...) from the bill. If someone is mentioned who isn't on the bill, add them with add_people first.
 - "We split", "shared" or "everyone had" means list every person on that item. "Everyone" means everyone on the bill.
 - Receipt names are abbreviated. Match what the user says to the closest item ("the pancakes" means "Souffle Pancakes").
+- Identical items (two "IPA" lines) are interchangeable. If someone had one, assign them either one; it doesn't matter which. Only ask about copies nobody claimed.
 - Fees and surcharges (service charge, card surcharge) belong to everyone unless the user says otherwise.
 - Only change the tip or tax if the user mentions them.
 - If something is genuinely ambiguous, such as two similar items, an unclear "they", or a person you can't identify, do everything else, leave that item unassigned, and ask one short question.
