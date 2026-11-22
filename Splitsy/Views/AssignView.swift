@@ -45,17 +45,20 @@ struct AssignView: View {
             }
         }
         .navigationTitle("Who had what?")
-        .safeAreaInset(edge: .bottom) {
-            if !bill.unassignedItems.isEmpty {
-                Text("\(bill.unassignedItems.count) item(s) still unassigned")
-                    .font(.footnote.weight(.medium))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.orange.opacity(0.15), in: Capsule())
-                    .foregroundStyle(.orange)
-                    .padding(.bottom, 8)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 8) {
+                if !bill.unassignedItems.isEmpty {
+                    Text("\(bill.unassignedItems.count) item(s) still unassigned")
+                        .font(.footnote.weight(.medium))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.orange.opacity(0.15), in: Capsule())
+                        .foregroundStyle(.orange)
+                }
+                AgentBar()
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink("Next") { TaxTipView() }

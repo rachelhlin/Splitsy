@@ -1,0 +1,154 @@
+import SwiftUI
+
+/// The chat box at the bottom of the assign screen: describe who had what,
+/// and the agent assigns the items.
+struct AgentBar: View {
+    @Environment(Bill.self) private var bill
+    @AppStorage("userName") private var userName = ""
+
+    @State private var nameDraft = ""
+    @State private var message = ""
+    @State private var history: [ChatTurn] = []
+    @State private var reply: String?
+    @State private var actions: [String] = []
+    @State private var billBeforeAgent: WireBill?
+    @State private var isWorking = false
+    @State private var errorText: String?
+    @FocusState private var messageFocused: Bool
+
+    private var trimmedMessage: String { message.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let reply {
+                replyCard(reply)
+            }
+
+            if let errorText {
+                Text(errorText)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+
+            if userName.isEmpty {
+                TextField("Your name, so the assistant knows who \"I\" is", text: $nameDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .submitLabel(.done)
+                    .onSubmit(saveName)
+            }
+
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField("Who had what? e.g. \"I had the steak, we split the rest\"",
+                          text: $message, axis: .vertical)
+                    .lineLimit(1...4)
+                    .focused($messageFocused)
+                    .disabled(isWorking)
+
+                Button {
+                    Task { await send() }
+                } label: {
+                    if isWorking {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "arrow.up.circle.fill").font(.title2)
+                    }
+                }
+                .disabled(trimmedMessage.isEmpty || isWorking)
+                .accessibilityLabel("Send")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    private func replyCard(_ reply: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top) {
+                Label("Assistant", systemImage: "sparkles")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if billBeforeAgent != nil {
+                    Button("Undo", action: undo).font(.caption.weight(.semibold))
+                }
+                Button {
+                    withAnimation { self.reply = nil }
+                } label: {
+                    Image(systemName: "xmark").font(.caption)
+                }
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Dismiss")
+            }
+
+            Text(reply).font(.subheadline)
+
+            if !actions.isEmpty {
+                DisclosureGroup("What changed (\(actions.count))") {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(actions, id: \.self) { action in
+                            Text("• \(action)")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    private func saveName() {
+        let name = nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { userName = name }
+    }
+
+    private func send() async {
+        let text = trimmedMessage
+        guard !text.isEmpty else { return }
+        if userName.isEmpty { saveName() }
+
+        isWorking = true
+        errorText = nil
+        defer { isWorking = false }
+
+        let snapshot = bill.wire()
+        do {
+            let response = try await AgentClient.send(AgentRequest(
+                bill: snapshot,
+                message: text,
+                history: history,
+                userName: userName.isEmpty ? nil : userName
+            ))
+            billBeforeAgent = snapshot
+            withAnimation {
+                bill.apply(response.bill)
+                reply = response.reply
+                actions = response.actions
+            }
+            history.append(ChatTurn(role: "user", text: text))
+            history.append(ChatTurn(role: "assistant", text: response.reply))
+            history = Array(history.suffix(10))
+            message = ""
+            messageFocused = false
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    private func undo() {
+        guard let previous = billBeforeAgent else { return }
+        withAnimation {
+            bill.apply(previous)
+            billBeforeAgent = nil
+            reply = nil
+            actions = []
+        }
+    }
+}

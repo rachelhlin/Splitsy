@@ -58,7 +58,8 @@ final class Bill {
     var printedSubtotal: Decimal?
     var printedTotal: Decimal?
 
-    private var nextColorIndex = 0
+    /// Each new person gets the next color, so colors stay unique after deletions.
+    var nextColorIndex = 0
 
     // MARK: Totals
 
