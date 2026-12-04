@@ -44,6 +44,7 @@ test("a reading that adds up is accepted on the first try", async () => {
   ]);
   const result = await rescanReceipt(request, client, "test-model");
   assert.equal(result.reconciled, true);
+  assert.equal(result.verified, true); // older app builds read this
   assert.equal(result.check, "matches-claude");
   assert.equal(result.attempts, 1);
   assert.equal(result.items.length, 5);
@@ -68,6 +69,7 @@ test("gives up after 3 tries and says it couldn't verify", async () => {
   const { client, remaining } = fakeClient([wrong, wrong, wrong, wrong]);
   const result = await rescanReceipt(request, client, "test-model");
   assert.equal(result.reconciled, false);
+  assert.equal(result.verified, false);
   assert.equal(result.attempts, 3);
   assert.equal(remaining.length, 1); // never asked for a 4th
 });

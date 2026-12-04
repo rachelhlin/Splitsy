@@ -123,7 +123,16 @@ export async function runAgent(
     messages.push({ role: "user", content: results });
   }
 
-  const checked = stripAmounts(reply || "I updated what I could but couldn't finish. Check the assignments below.");
+  const known = [
+    ...session.bill.items.map((it) => it.priceCents),
+    session.bill.taxCents,
+    ...(session.bill.customTipCents ? [session.bill.customTipCents] : []),
+  ];
+  const checked = stripAmounts(
+    reply || "I updated what I could but couldn't finish. Check the assignments below.",
+    known,
+    session.actions.length > 0,
+  );
   stats.amountsRemoved = checked.removed;
 
   return {

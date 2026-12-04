@@ -34,6 +34,8 @@ export interface RescanResponse {
   // adding up proves the list is consistent with a subtotal reading, not that every
   // item is right (two wrong prices can cancel out)
   reconciled: boolean;
+  // same as reconciled; app builds from before December 2026 read this name
+  verified: boolean;
   check: SubtotalCheck;
   // Claude's own reading, so the app can show both when they disagree
   claudeSubtotal: string | null;
@@ -240,6 +242,7 @@ export async function rescanReceipt(
     tax: orNull(reading.tax),
     total: orNull(reading.total),
     reconciled,
+    verified: reconciled,
     check: result.check,
     claudeSubtotal: orNull(reading.subtotal),
     discrepancy: reconciled || result.check === "none" ? null : dollars(result.off),

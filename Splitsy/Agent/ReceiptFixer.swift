@@ -19,11 +19,14 @@ struct RescanResponse: Codable {
     var subtotal: String?
     var tax: String?
     var total: String?
-    var reconciled: Bool
-    var check: String
+    // optional so the app still works against a server deployed before these were added,
+    // which only sends `verified`
+    var reconciled: Bool?
+    var verified: Bool?
+    var check: String?
     var claudeSubtotal: String?
     var attempts: Int
-    var timedOut: Bool
+    var timedOut: Bool?
 }
 
 // Has Claude re-read the photo when OCR doesn't add up. The server checks the result
@@ -66,10 +69,11 @@ enum ReceiptFixer {
         receipt.total = response.total.flatMap { Decimal(string: $0) }
         return Result(
             receipt: receipt,
-            check: Check(rawValue: response.check) ?? .unchecked,
+            check: response.check.flatMap(Check.init(rawValue:))
+                ?? ((response.reconciled ?? response.verified ?? false) ? .matchesClaude : .unchecked),
             claudeSubtotal: response.claudeSubtotal.flatMap { Decimal(string: $0) },
             attempts: response.attempts,
-            timedOut: response.timedOut
+            timedOut: response.timedOut ?? false
         )
     }
 

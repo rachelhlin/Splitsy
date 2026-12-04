@@ -19,7 +19,7 @@ app turns into a message: 400 bad input, 401 wrong secret, 413 too large, 429 ra
 | `lib/tools.ts` | The tools Claude can call, with input checks |
 | `lib/split.ts` | Cent-exact split engine (same as `Splitsy/Models/SplitMath.swift`) |
 | `lib/bill.ts` | Wire format and money conversion |
-| `lib/reply.ts` | Removes sentences with amounts from Claude's reply; the app shows totals itself |
+| `lib/reply.ts` | Removes sentences from Claude's reply that quote an amount not on the bill (item prices, tax and a fixed tip are fine); the app shows totals itself |
 | `lib/deadline.ts` | One time budget per request, shared by every Claude call and retry |
 | `lib/rescan.ts` | Claude reading a receipt photo, with the subtotal check and retries |
 | `lib/validate.ts` | Request validation and limits |

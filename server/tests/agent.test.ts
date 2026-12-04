@@ -138,12 +138,28 @@ test("sentences quoting amounts are dropped and questions kept", async () => {
   assert.equal(result.reply, "Who had the steak?");
 });
 
-test("even a correct amount is dropped, since the app shows the totals itself", async () => {
+test("even a correct total is dropped, since the app shows the totals itself", async () => {
   const bill = morningGlory();
   bill.items.forEach((it) => (it.assignees = ["B1"]));
   const total = computeSplit(fromWire(bill)).people[0].total;
   const result = await runAgent({ bill, message: "hi" }, scripted([textReply(`All yours, Rachel: $${total}.`)]));
-  assert.equal(result.reply, "Done. Everyone's totals are below.");
+  // nothing changed this turn, so it doesn't claim it did something
+  assert.equal(result.reply, "Everyone's current totals are below.");
+});
+
+test("item prices can be used to tell items apart", async () => {
+  const bill = morningGlory();
+  const result = await runAgent({ bill, message: "I had the pancakes" }, scripted([
+    textReply("Did you mean the $34.00 pancakes or the $12 berries? Sam owes $41.17."),
+  ]));
+  assert.equal(result.reply, "Did you mean the $34.00 pancakes or the $12 berries?");
+  assert.equal(result.stats.amountsRemoved, true);
+});
+
+test("tax and a fixed tip the user set can be repeated back", () => {
+  const known = [653, 1500];
+  assert.deepEqual(stripAmounts("Set tax to $6.53 and the tip to $15.", known), { reply: "Set tax to $6.53 and the tip to $15.", removed: false });
+  assert.deepEqual(stripAmounts("Set tax to $6.53. That makes $50.12 each.", known), { reply: "Set tax to $6.53.", removed: true });
 });
 
 test("regression: large and comma amounts are caught, and amount-free replies pass through", () => {

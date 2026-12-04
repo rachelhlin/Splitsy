@@ -10,6 +10,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { type AgentResponse, DEFAULT_MODEL, runAgent } from "../lib/agent.js";
 import { type Bill, type WireBill, fromWire, tipCents, toCents } from "../lib/bill.js";
+import { stripAmounts } from "../lib/reply.js";
 import { type EvalCase, cases } from "./cases.js";
 
 const { values: args } = parseArgs({
@@ -90,9 +91,9 @@ function score(c: EvalCase, bill: WireBill, reply: string): Score {
 
   if (c.expect.asks && !reply.includes("?")) problems.push("should have asked a question");
 
-  // no made-up amounts in the reply
-  // the server strips amounts, so one showing up here means that broke
-  if (/\$\s?\d/.test(reply)) problems.push("reply contains a dollar amount");
+  // the server already removed any amount that isn't on the bill; this checks that held
+  const known = [...end.items.map((it) => it.priceCents), end.taxCents, ...(end.customTipCents ? [end.customTipCents] : [])];
+  if (stripAmounts(reply, known).removed) problems.push("reply contains an amount that isn't on the bill");
 
   return { pass: problems.length === 0, itemsCorrect, itemsTotal: c.bill.items.length, problems };
 }

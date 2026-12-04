@@ -79,7 +79,8 @@ dropped instead of overwriting your changes.
 `server/evals/cases.ts` holds test conversations with known correct results: duplicate items,
 typos, follow-up corrections, new people, tip exclusions, discounts, and ambiguous requests where the
 agent should ask. A case passes only if every item, person, tip and tax amount is exactly right and
-the reply quotes no amounts (totals are the app's job).
+the reply quotes no amounts except ones already on the bill, like an item's price (totals
+are the app's job).
 
 Recorded results (November and December 2026):
 
