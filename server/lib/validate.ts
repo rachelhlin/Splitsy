@@ -141,6 +141,7 @@ export interface ValidRescanRequest {
   image: string;
   mediaType: "image/jpeg" | "image/png";
   ocrRows: string[];
+  ocrSubtotal?: string;
 }
 
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -159,5 +160,6 @@ export function validateRescanRequest(v: unknown): ValidRescanRequest {
       .slice(0, LIMITS.ocrRows)
       .map((r) => (typeof r === "string" ? r.slice(0, LIMITS.ocrRowLength) : ""));
   }
-  return { image, mediaType: v.mediaType as "image/jpeg" | "image/png", ocrRows };
+  const ocrSubtotal = v.ocrSubtotal === undefined || v.ocrSubtotal === null ? undefined : money(v.ocrSubtotal, "ocrSubtotal", { allowNegative: true });
+  return { image, mediaType: v.mediaType as "image/jpeg" | "image/png", ocrRows, ocrSubtotal };
 }

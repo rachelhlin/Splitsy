@@ -121,3 +121,9 @@ test("Claude API failures become friendly errors without leaking details", async
   assert.equal(crash.status, 500);
   assert.doesNotMatch(await body(crash), /undefined/);
 });
+
+test("rescan checks the phone's subtotal reading too", async () => {
+  const res = await rescan(req({ image: "aGVsbG8=", mediaType: "image/jpeg", ocrSubtotal: "12.3.4" }));
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error, /ocrSubtotal/);
+});

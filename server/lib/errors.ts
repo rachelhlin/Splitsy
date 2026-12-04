@@ -6,7 +6,7 @@ import { ValidationError } from "./validate.js";
 export function errorResponse(error: unknown, what: string): Response {
   if (error instanceof ValidationError) return json({ error: error.message }, 400);
 
-  if (error instanceof Anthropic.APIConnectionTimeoutError) {
+  if (error instanceof Anthropic.APIConnectionTimeoutError || error instanceof Anthropic.APIUserAbortError) {
     log(what, "timeout");
     return json({ error: "The assistant took too long. Please try again." }, 504);
   }

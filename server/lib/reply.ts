@@ -1,37 +1,31 @@
-import { type Bill, splitCents, toCents } from "./bill.js";
+// The app shows every total from its own math, so the reply is only there to say what
+// changed or ask a question. Claude is told not to quote amounts. If it does, a sentence
+// is kept only when every amount in it is already on the bill (an item price, the tax or
+// a fixed tip), like "the $14 burger or the $16 one?". Anything else could be a total
+// Claude worked out itself, so that sentence is dropped.
+const AMOUNT = /\$\s?(\d[\d,]*(?:\.\d{1,2})?)|(\d[\d,]*\.\d{2})\b/g;
 
-const AMOUNT = /\$\s?(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/g;
+const toCents = (text: string) => Math.round(Number(text.replace(/,/g, "")) * 100);
 
-// every amount the reply is allowed to mention
-export function knownAmounts(bill: Bill): Set<number> {
-  const split = splitCents(bill);
-  const known = new Set<number>([split.subtotal, split.tip, split.total, bill.taxCents, split.tippableSubtotal]);
-  for (const p of split.people) {
-    for (const v of [p.subtotal, p.tax, p.tip, p.total]) known.add(v);
-    for (const [, cents] of p.items) known.add(cents);
+function onlyKnownAmounts(sentence: string, known: Set<number>): boolean {
+  for (const m of sentence.matchAll(AMOUNT)) {
+    if (!known.has(toCents(m[1] ?? m[2]))) return false;
   }
-  for (const it of bill.items) known.add(Math.abs(it.priceCents));
-  if (bill.usesCustomTip) known.add(bill.customTipCents);
-  return known;
+  return true;
 }
 
-export function wrongAmounts(text: string, bill: Bill): string[] {
-  const known = knownAmounts(bill);
-  const wrong: string[] = [];
-  for (const m of text.matchAll(AMOUNT)) {
-    const cents = toCents(m[1].replace(/,/g, ""));
-    if (!known.has(cents)) wrong.push(m[0]);
-  }
-  return wrong;
-}
-
-// The app shows the totals itself. If the reply quotes an amount we didn't calculate,
-// replace it but keep any question.
-export function safeReply(text: string, bill: Bill): { reply: string; replaced: boolean } {
+export function stripAmounts(
+  text: string,
+  known: number[] = [],
+  changed = true,
+): { reply: string; removed: boolean } {
   const trimmed = text.trim();
-  if (wrongAmounts(trimmed, bill).length === 0) return { reply: trimmed, replaced: false };
-  const questions = trimmed
+  const allowed = new Set(known);
+  if (onlyKnownAmounts(trimmed, allowed)) return { reply: trimmed, removed: false };
+  const kept = trimmed
     .split(/(?<=[.?!])\s+|\n+/)
-    .filter((s) => s.trim().endsWith("?") && wrongAmounts(s, bill).length === 0);
-  return { reply: ["Done. Everyone's totals are below.", ...questions].join(" "), replaced: true };
+    .map((s) => s.trim())
+    .filter((s) => s && onlyKnownAmounts(s, allowed));
+  const fallback = changed ? "Done. Everyone's totals are below." : "Everyone's current totals are below.";
+  return { reply: kept.length ? kept.join(" ") : fallback, removed: true };
 }

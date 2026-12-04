@@ -11,6 +11,8 @@ struct AgentBar: View {
     @State private var reply: String?
     @State private var actions: [String] = []
     @State private var billBeforeAgent: WireBill?
+    // undo puts the conversation back too, so Claude doesn't see turns that no longer apply
+    @State private var historyBeforeAgent: [ChatTurn] = []
     // AssignView disables the chips while this is true
     @Binding var isWorking: Bool
     @State private var errorText: String?
@@ -163,6 +165,8 @@ struct AgentBar: View {
         defer { isWorking = false }
 
         let snapshot = bill.wire()
+        let session = bill.sessionID
+        let fingerprint = bill.fingerprint
         do {
             let response = try await AgentClient.send(AgentRequest(
                 bill: snapshot,
@@ -170,7 +174,14 @@ struct AgentBar: View {
                 history: history,
                 userName: userName.isEmpty ? nil : userName
             ))
+            // the bill was cleared or edited while waiting; applying would undo that
+            guard bill.sessionID == session else { return }
+            guard bill.fingerprint == fingerprint else {
+                errorText = "The bill changed while the assistant was working, so its changes weren't applied. Send your message again."
+                return
+            }
             billBeforeAgent = snapshot
+            historyBeforeAgent = history
             withAnimation {
                 bill.apply(response.bill)
                 reply = response.reply
@@ -190,6 +201,7 @@ struct AgentBar: View {
         guard let previous = billBeforeAgent else { return }
         withAnimation {
             bill.apply(previous)
+            history = historyBeforeAgent
             billBeforeAgent = nil
             reply = nil
             actions = []

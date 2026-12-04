@@ -1,32 +1,40 @@
 {
   "items": [
     {
-      "name": "CAESAR SALAD",
-      "price": "11.00"
+      "name": "Cardamom Latte",
+      "price": "11.50"
     },
     {
-      "name": "PAD THAI",
-      "price": "31.90"
+      "name": "Fish Tacos",
+      "price": "28.00"
     },
     {
-      "name": "GARLIC BREAD",
-      "price": "6.00"
+      "name": "Tipsy Shrimp",
+      "price": "17.75"
     },
     {
-      "name": "CASHEW CHICKEN",
-      "price": "16.25"
+      "name": "Tiramisu",
+      "price": "9.25"
     },
     {
-      "name": "TIRAMISU",
-      "price": "18.50"
+      "name": "House Fries",
+      "price": "5.00"
     },
     {
-      "name": "ESPRESSO",
-      "price": "6.50"
+      "name": "Draft IPA",
+      "price": "8.00"
+    },
+    {
+      "name": "Pad Thai",
+      "price": "15.95"
+    },
+    {
+      "name": "Green Curry",
+      "price": "16.50"
     }
   ],
-  "subtotal": "90.15",
-  "tax": "7.89",
-  "total": "98.04",
+  "subtotal": "111.95",
+  "tax": "9.80",
+  "total": "121.75",
   "tiltDegrees": 0
 }

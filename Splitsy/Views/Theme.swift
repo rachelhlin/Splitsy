@@ -12,12 +12,15 @@ extension FormatStyle where Self == Decimal.FormatStyle.Currency {
 
 struct MoneyField: View {
     @Binding var value: Decimal
+    // otherwise VoiceOver just reads the placeholder
+    var label: String = "Amount"
 
     var body: some View {
         TextField("0.00", value: $value, format: .number.precision(.fractionLength(2)))
             .keyboardType(.decimalPad)
             .multilineTextAlignment(.trailing)
             .monospacedDigit()
+            .accessibilityLabel(label)
     }
 }
 

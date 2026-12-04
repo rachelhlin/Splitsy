@@ -79,6 +79,10 @@ struct ItemsView: View {
                     if !lastPages.isEmpty {
                         Button("Re-read with AI", systemImage: "sparkles", action: requestFix)
                     }
+                    // OCR can misread the subtotal itself; let the user overrule it after checking
+                    Button("I checked, the items are right", systemImage: "checkmark") {
+                        bill.confirmItems()
+                    }
                 }
             }
 
@@ -94,7 +98,7 @@ struct ItemsView: View {
                 ForEach($bill.items) { $item in
                     HStack {
                         TextField("Item", text: $item.name)
-                        MoneyField(value: $item.price)
+                        MoneyField(value: $item.price, label: "Price")
                             .frame(width: 90)
                     }
                 }
@@ -170,6 +174,8 @@ struct ItemsView: View {
     }
 
     private func scan(_ pages: [UIImage]) async {
+        // if the bill is cleared while this runs, the result belongs to the old bill
+        let session = bill.sessionID
         isScanning = true
         errorMessage = nil
         fixNote = nil
@@ -185,10 +191,7 @@ struct ItemsView: View {
             errorMessage = "Scan failed: \(error.localizedDescription)"
             return
         }
-        #if DEBUG
-        print("OCR rows:\n" + rows.joined(separator: "\n"))
-        #endif
-
+        guard bill.sessionID == session else { return }
         lastPages = pages
         lastRows = rows
         let receipt = ReceiptParser.parse(rows)
@@ -220,28 +223,43 @@ struct ItemsView: View {
         defer { isFixing = false }
 
         let before = currentReceipt()
+        let session = bill.sessionID
+        let itemsBefore = bill.items
         do {
-            let result = try await ReceiptFixer.fix(pages: lastPages, ocrRows: lastRows)
+            let result = try await ReceiptFixer.fix(pages: lastPages, ocrRows: lastRows, ocrSubtotal: before.subtotal)
+            // don't overwrite a cleared bill or edits made while this was running
+            guard bill.sessionID == session else { return }
+            guard bill.items == itemsBefore else {
+                errorMessage = "You edited the items while AI was re-reading, so its result wasn't used. Tap Re-read with AI to try again."
+                return
+            }
             guard !result.receipt.items.isEmpty else {
                 errorMessage = "AI couldn't find any items either. Add them by hand."
                 return
             }
-            // keep OCR's subtotal if Claude didn't find one, or the mismatch warning disappears
+            // keep OCR's values if Claude didn't find them, or the mismatch warning disappears
             var fixed = result.receipt
             fixed.subtotal = fixed.subtotal ?? before.subtotal
             fixed.total = fixed.total ?? before.total
+            fixed.tax = fixed.tax ?? before.tax
             receiptBeforeFix = before
             withAnimation { bill.load(fixed) }
 
-            if result.verified {
-                let retries = result.attempts > 1 ? " (it took \(result.attempts) tries to get it right)" : ""
-                fixNote = "AI re-read the receipt. The items now match the subtotal\(retries)."
-            } else if let diff = bill.scanMismatch {
-                fixNote = "AI re-read the receipt, but the items are still off by \(diff.formatted(.usd)). Fix them below before splitting."
-            } else if fixed.subtotal == nil {
+            let retries = result.attempts > 1 ? " It took \(result.attempts) tries." : ""
+            let stopped = result.timedOut ? " It stopped early to stay within the time limit." : ""
+            switch result.check {
+            case .matchesPhone:
+                fixNote = "AI re-read the receipt. The items match the subtotal your phone read too.\(retries)"
+            case .matchesClaude:
+                fixNote = "AI re-read the receipt and the items add up, but your phone couldn't read the subtotal to double-check. Give them a quick look.\(retries)"
+            case .readingsDisagree:
+                let claude = result.claudeSubtotal.map { " (\($0.formatted(.usd)))" } ?? ""
+                fixNote = "AI and your phone read different subtotals\(claude). Check the subtotal on the receipt and the items below.\(stopped)"
+            case .off:
+                let diff = bill.scanMismatch.map { " by \($0.formatted(.usd))" } ?? ""
+                fixNote = "AI re-read the receipt, but the items are still off\(diff). Fix them below before splitting.\(stopped)"
+            case .unchecked:
                 fixNote = "AI re-read the receipt, but there's no subtotal printed to check against. Give the items a quick look."
-            } else {
-                fixNote = "AI re-read the receipt. The items now match the subtotal."
             }
         } catch {
             if before.items.isEmpty {
