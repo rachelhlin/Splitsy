@@ -11,7 +11,8 @@ struct AgentBar: View {
     @State private var reply: String?
     @State private var actions: [String] = []
     @State private var billBeforeAgent: WireBill?
-    @State private var isWorking = false
+    // AssignView disables the chips while this is true
+    @Binding var isWorking: Bool
     @State private var errorText: String?
     @FocusState private var messageFocused: Bool
 
@@ -69,6 +70,12 @@ struct AgentBar: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+
+            if reply == nil {
+                Text("Sends the item names, people's names and your message to Claude.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
@@ -94,12 +101,38 @@ struct AgentBar: View {
                 .accessibilityLabel("Dismiss")
             }
 
-            Text(reply).font(.subheadline)
+            Text(reply).font(.subheadline).lineLimit(6)
+
+            // totals from SplitMath, not the reply text
+            let shares = bill.shares()
+            if !shares.isEmpty {
+                VStack(spacing: 2) {
+                    ForEach(shares) { share in
+                        HStack {
+                            Text(share.person.name)
+                            Spacer()
+                            Text(share.total, format: .usd).monospacedDigit()
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                    if !bill.unassignedItems.isEmpty {
+                        HStack {
+                            Text("Not assigned yet")
+                            Spacer()
+                            Text(bill.unassignedTotal, format: .usd).monospacedDigit()
+                        }
+                        .foregroundStyle(.orange)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .font(.subheadline)
+            }
 
             if !actions.isEmpty {
                 DisclosureGroup("What changed (\(actions.count))") {
                     VStack(alignment: .leading, spacing: 2) {
-                        ForEach(actions, id: \.self) { action in
+                        // actions can repeat
+                        ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
                             Text("• \(action)")
                         }
                     }
@@ -115,7 +148,8 @@ struct AgentBar: View {
     }
 
     private func saveName() {
-        let name = nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        // server rejects names over 40 chars
+        let name = String(nameDraft.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Bill.maxNameLength))
         if !name.isEmpty { userName = name }
     }
 

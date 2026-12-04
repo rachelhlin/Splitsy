@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AssignView: View {
     @Environment(Bill.self) private var bill
+    @State private var agentWorking = false
 
     var body: some View {
         List {
@@ -40,6 +41,7 @@ struct AssignView: View {
                             }
                         }
                     }
+                    .disabled(agentWorking)
                 }
                 .padding(.vertical, 4)
             }
@@ -55,7 +57,7 @@ struct AssignView: View {
                         .background(.orange.opacity(0.15), in: Capsule())
                         .foregroundStyle(.orange)
                 }
-                AgentBar()
+                AgentBar(isWorking: $agentWorking)
             }
         }
         .scrollDismissesKeyboard(.interactively)

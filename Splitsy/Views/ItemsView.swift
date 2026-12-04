@@ -16,6 +16,10 @@ struct ItemsView: View {
     @State private var fixNote: String?
     @State private var receiptBeforeFix: ParsedReceipt?
 
+    // ask before uploading unless they picked "always"
+    @AppStorage("autoRescan") private var autoRescan = false
+    @State private var askingToUpload = false
+
     var body: some View {
         @Bindable var bill = bill
 
@@ -73,10 +77,16 @@ struct ItemsView: View {
                     .foregroundStyle(.orange)
 
                     if !lastPages.isEmpty {
-                        Button("Re-read with AI", systemImage: "sparkles") {
-                            Task { await fixWithAI() }
-                        }
+                        Button("Re-read with AI", systemImage: "sparkles", action: requestFix)
                     }
+                }
+            }
+
+            if bill.items.isEmpty && !isScanning && !isFixing {
+                Section {
+                    Text("Scan a receipt or add items by hand. Splitting works offline; only the AI features need a connection.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -100,8 +110,25 @@ struct ItemsView: View {
                     Text(bill.subtotal, format: .usd).monospacedDigit()
                 }
             }
+
+            Section {
+                Toggle("Re-read with AI automatically", isOn: $autoRescan)
+            } footer: {
+                Text("Receipts are read on your iPhone. A photo is only sent to Splitsy's server and Anthropic's Claude when the totals don't match, and only if you allow it. Splitsy doesn't keep the photo.")
+            }
         }
         .scrollDismissesKeyboard(.interactively)
+        .keyboardDoneButton()
+        .confirmationDialog("Re-read this receipt with AI?", isPresented: $askingToUpload, titleVisibility: .visible) {
+            Button("Send photo") { Task { await fixWithAI() } }
+            Button("Always send when totals don't match") {
+                autoRescan = true
+                Task { await fixWithAI() }
+            }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text("\(bill.items.isEmpty ? "No items were found on your phone." : "The items don't add up to the printed subtotal.") Splitsy can send the photo to its server, which asks Anthropic's Claude to read it. Splitsy doesn't keep the photo.")
+        }
         .navigationTitle("Splitsy")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -168,9 +195,21 @@ struct ItemsView: View {
         bill.load(receipt)
         isScanning = false
 
-        // nothing found or totals don't match -> let Claude read it
+        // nothing found or totals don't match
         if receipt.items.isEmpty || bill.scanMismatch != nil {
-            await fixWithAI()
+            if autoRescan {
+                await fixWithAI()
+            } else {
+                askingToUpload = true
+            }
+        }
+    }
+
+    private func requestFix() {
+        if autoRescan {
+            Task { await fixWithAI() }
+        } else {
+            askingToUpload = true
         }
     }
 
@@ -187,16 +226,22 @@ struct ItemsView: View {
                 errorMessage = "AI couldn't find any items either. Add them by hand."
                 return
             }
+            // keep OCR's subtotal if Claude didn't find one, or the mismatch warning disappears
+            var fixed = result.receipt
+            fixed.subtotal = fixed.subtotal ?? before.subtotal
+            fixed.total = fixed.total ?? before.total
             receiptBeforeFix = before
-            withAnimation { bill.load(result.receipt) }
+            withAnimation { bill.load(fixed) }
 
             if result.verified {
                 let retries = result.attempts > 1 ? " (it took \(result.attempts) tries to get it right)" : ""
                 fixNote = "AI re-read the receipt. The items now match the subtotal\(retries)."
-            } else if result.receipt.subtotal == nil {
+            } else if let diff = bill.scanMismatch {
+                fixNote = "AI re-read the receipt, but the items are still off by \(diff.formatted(.usd)). Fix them below before splitting."
+            } else if fixed.subtotal == nil {
                 fixNote = "AI re-read the receipt, but there's no subtotal printed to check against. Give the items a quick look."
             } else {
-                fixNote = "AI re-read the receipt, but the items still don't match the subtotal. Check them below."
+                fixNote = "AI re-read the receipt. The items now match the subtotal."
             }
         } catch {
             if before.items.isEmpty {
