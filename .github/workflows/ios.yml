@@ -1,0 +1,27 @@
+name: iOS build
+
+# Builds the whole app for the Simulator without signing. Manual for now: the project
+# was made with Xcode 27, and GitHub's macOS runners may not have that yet. Once a run
+# passes, add `push:` and `pull_request:` triggers to build on every change.
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode on the runner
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          xcodebuild -version
+      - name: Placeholder server config
+        run: cp config/AgentConfig.example.swift Splitsy/Agent/AgentConfig.swift
+      - name: Build
+        run: |
+          xcodebuild build \
+            -project Splitsy.xcodeproj \
+            -target Splitsy \
+            -sdk iphonesimulator \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO

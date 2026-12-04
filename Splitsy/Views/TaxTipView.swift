@@ -15,7 +15,7 @@ struct TaxTipView: View {
         Form {
             Section {
                 LabeledContent("Tax") {
-                    MoneyField(value: $bill.tax)
+                    MoneyField(value: $bill.tax, label: "Tax")
                 }
             } header: {
                 Text("Tax")
@@ -29,7 +29,7 @@ struct TaxTipView: View {
                 Toggle("Custom amount", isOn: $bill.usesCustomTip)
                 if bill.usesCustomTip {
                     LabeledContent("Tip") {
-                        MoneyField(value: $bill.customTip)
+                        MoneyField(value: $bill.customTip, label: "Tip")
                     }
                 } else {
                     Picker("Tip", selection: $bill.tipPercent) {

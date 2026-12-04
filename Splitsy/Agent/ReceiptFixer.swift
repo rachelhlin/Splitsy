@@ -5,6 +5,8 @@ struct RescanRequest: Codable {
     var image: String
     var mediaType: String
     var ocrRows: [String]
+    // what the phone read, so Claude's reading can be checked against something independent
+    var ocrSubtotal: String?
 }
 
 struct RescanResponse: Codable {
@@ -17,28 +19,42 @@ struct RescanResponse: Codable {
     var subtotal: String?
     var tax: String?
     var total: String?
-    var verified: Bool
+    var reconciled: Bool
+    var check: String
+    var claudeSubtotal: String?
     var attempts: Int
+    var timedOut: Bool
 }
 
 // Has Claude re-read the photo when OCR doesn't add up. The server checks the result
 // against the printed subtotal and retries if it's off.
 enum ReceiptFixer {
-    struct Result {
-        var receipt: ParsedReceipt
-        // items match the printed subtotal
-        var verified: Bool
-        var attempts: Int
+    // what the items were checked against (see server/lib/rescan.ts)
+    enum Check: String {
+        case matchesPhone = "matches-phone"
+        case matchesClaude = "matches-claude"
+        case readingsDisagree = "readings-disagree"
+        case off
+        case unchecked = "none"
     }
 
-    static func fix(pages: [UIImage], ocrRows: [String]) async throws -> Result {
+    struct Result {
+        var receipt: ParsedReceipt
+        var check: Check
+        var claudeSubtotal: Decimal?
+        var attempts: Int
+        var timedOut: Bool
+    }
+
+    static func fix(pages: [UIImage], ocrRows: [String], ocrSubtotal: Decimal?) async throws -> Result {
         guard let jpeg = preparedImage(pages) else {
             throw AgentError.server("Couldn't prepare the receipt photo.")
         }
         let response = try await AgentClient.rescan(RescanRequest(
             image: jpeg.base64EncodedString(),
             mediaType: "image/jpeg",
-            ocrRows: ocrRows
+            ocrRows: ocrRows,
+            ocrSubtotal: ocrSubtotal?.moneyString
         ))
 
         var receipt = ParsedReceipt()
@@ -48,7 +64,13 @@ enum ReceiptFixer {
         receipt.subtotal = response.subtotal.flatMap { Decimal(string: $0) }
         receipt.tax = response.tax.flatMap { Decimal(string: $0) }
         receipt.total = response.total.flatMap { Decimal(string: $0) }
-        return Result(receipt: receipt, verified: response.verified, attempts: response.attempts)
+        return Result(
+            receipt: receipt,
+            check: Check(rawValue: response.check) ?? .unchecked,
+            claudeSubtotal: response.claudeSubtotal.flatMap { Decimal(string: $0) },
+            attempts: response.attempts,
+            timedOut: response.timedOut
+        )
     }
 
     // stitch pages together, max 1568px on the long side

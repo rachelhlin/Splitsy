@@ -15,10 +15,10 @@ let package = Package(
             path: "Splitsy",
             exclude: [
                 "Agent", "Views", "Assets.xcassets", "SplitsyApp.swift",
-                "Models/Bill.swift", "Scanning/DocumentScanner.swift", "Scanning/ReceiptScanner.swift",
+                "Scanning/DocumentScanner.swift", "Scanning/ReceiptScanner.swift",
             ],
             sources: [
-                "Models/SplitMath.swift", "Scanning/ReceiptParser.swift",
+                "Models/Bill.swift", "Models/SplitMath.swift", "Scanning/ReceiptParser.swift",
                 "Scanning/RowGrouper.swift", "Scanning/VisionOCR.swift",
             ]
         ),

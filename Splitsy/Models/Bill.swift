@@ -95,11 +95,24 @@ final class Bill {
 
     // MARK: Editing
 
+    // replaces everything that came from the last receipt, so nothing carries over
+    // (a receipt with no tax line used to keep the previous receipt's tax)
     func load(_ receipt: ParsedReceipt) {
         items = receipt.items.map { LineItem(name: $0.name, price: $0.price) }
         printedSubtotal = receipt.subtotal
         printedTotal = receipt.total
-        if let scannedTax = receipt.tax { tax = scannedTax }
+        tax = receipt.tax ?? 0
+        usesCustomTip = false
+        customTip = 0
+    }
+
+    // changes whenever anything the split depends on changes; used to spot edits
+    // made while a request was out
+    var fingerprint: [AnyHashable] { [items, people, tax, tipPercent, usesCustomTip, customTip] }
+
+    // the user checked the receipt and says the items are right, so stop warning
+    func confirmItems() {
+        printedSubtotal = subtotal
     }
 
     func addPerson(named name: String) {
