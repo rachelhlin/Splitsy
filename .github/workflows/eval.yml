@@ -1,0 +1,35 @@
+name: Agent evals
+
+# Hits the real API (costs money), so manual only: Actions > Agent evals > Run workflow.
+# Needs an ANTHROPIC_API_KEY repo secret.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model to evaluate
+        default: claude-haiku-5-5
+      runs:
+        description: Runs per case
+        default: "1"
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: node --import tsx evals/run.ts --model "${{ inputs.model }}" --runs "${{ inputs.runs }}"
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: server/evals/results/
