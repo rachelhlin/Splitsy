@@ -1,19 +1,27 @@
 import Foundation
 
-struct ParsedReceipt {
-    struct Item {
-        var name: String
-        var price: Decimal
+// public for the benchmark target
+public struct ParsedReceipt {
+    public struct Item {
+        public var name: String
+        public var price: Decimal
+
+        public init(name: String, price: Decimal) {
+            self.name = name
+            self.price = price
+        }
     }
 
-    var items: [Item] = []
-    var subtotal: Decimal?
-    var tax: Decimal?
-    var total: Decimal?
+    public var items: [Item] = []
+    public var subtotal: Decimal?
+    public var tax: Decimal?
+    public var total: Decimal?
+
+    public init() {}
 }
 
 // OCR rows -> items, plus subtotal/tax/total for checking the scan
-enum ReceiptParser {
+public enum ReceiptParser {
     // price at the end of a line: 12.99, $12.99, 12,99, -3.00, 3.00-, maybe a tax flag (T/F)
     private static let priceAtEnd = try! NSRegularExpression(
         pattern: #"(-?)\$?\s?(\d{1,4}[.,]\d{2})(-?)\s*[A-Z]{0,2}\s*$"#
@@ -24,13 +32,18 @@ enum ReceiptParser {
         pattern: #"^\d{1,2}\s*[xX@]?\s+(?=\D)"#
     )
 
-    private static let skipWords = [
-        "tip", "gratuity", "change", "cash", "visa", "mastercard", "amex", "discover",
-        "card", "credit", "debit", "payment", "tender", "balance", "auth", "approval",
-        "you saved", "savings", "server", "table", "guests", "check #", "order #",
-    ]
+    // whole words, otherwise "Vegetable Soup" matches "table"
+    private static let subtotalPattern = #"\bsub[\s-]?total\b"#
+    private static let taxPattern = #"\btax(es)?\d*\b"#
+    private static let totalPattern = #"\btotal\b|\bamount due\b|\bbalance due\b"#
+    private static let skipPattern =
+        #"\b(tips?|gratuity|change|cash|visa|mastercard|amex|discover|card|credit|debit|payment|tender|balance|auth|approval|you saved|savings|server|table|guests)\b|\b(check|order)\s*#"#
 
-    static func parse(_ rows: [String]) -> ParsedReceipt {
+    private static func matches(_ text: String, _ pattern: String) -> Bool {
+        text.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    public static func parse(_ rows: [String]) -> ParsedReceipt {
         var receipt = ParsedReceipt()
 
         for raw in rows {
@@ -49,13 +62,13 @@ enum ReceiptParser {
             let lower = label.lowercased()
 
             // check subtotal/tax before total ("subtotal" contains "total")
-            if lower.contains("subtotal") || lower.contains("sub total") || lower.contains("sub-total") {
+            if matches(lower, subtotalPattern) {
                 receipt.subtotal = price
-            } else if lower.contains("tax") {
+            } else if matches(lower, taxPattern) {
                 receipt.tax = (receipt.tax ?? 0) + price
-            } else if lower.contains("total") || lower.contains("amount due") {
+            } else if matches(lower, totalPattern) {
                 if receipt.total == nil { receipt.total = price }
-            } else if skipWords.contains(where: { lower.contains($0) }) {
+            } else if matches(lower, skipPattern) {
                 continue
             } else if price != 0, label.rangeOfCharacter(from: .letters) != nil {
                 receipt.items.append(.init(name: cleanName(label), price: price))

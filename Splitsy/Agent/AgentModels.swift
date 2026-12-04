@@ -8,6 +8,8 @@ struct WireItem: Codable {
     var name: String
     var price: String
     var assignees: [String]
+    // optional for older servers
+    var excludedFromTip: Bool?
 }
 
 struct WirePerson: Codable {
@@ -53,12 +55,13 @@ extension Bill {
     func wire() -> WireBill {
         WireBill(
             items: items.map {
-                WireItem(id: $0.id.uuidString, name: $0.name, price: $0.price.moneyString,
-                         assignees: $0.assignees.map(\.uuidString))
+                // server's length limits
+                WireItem(id: $0.id.uuidString, name: String($0.name.prefix(100)), price: $0.price.moneyString,
+                         assignees: $0.assignees.map(\.uuidString), excludedFromTip: $0.excludedFromTip)
             },
-            people: people.map { WirePerson(id: $0.id.uuidString, name: $0.name) },
+            people: people.map { WirePerson(id: $0.id.uuidString, name: String($0.name.prefix(Bill.maxNameLength))) },
             tax: tax.moneyString,
-            tipPercent: "\(tipPercent)",
+            tipPercent: "\(tipPercent.roundedToCents())",
             usesCustomTip: usesCustomTip,
             customTip: customTip.moneyString
         )
@@ -83,7 +86,8 @@ extension Bill {
             guard let id = UUID(uuidString: incoming.id),
                   let price = Decimal(string: incoming.price) else { return nil }
             return LineItem(id: id, name: incoming.name, price: price,
-                            assignees: Set(incoming.assignees.compactMap { UUID(uuidString: $0) }))
+                            assignees: Set(incoming.assignees.compactMap { UUID(uuidString: $0) }),
+                            excludedFromTip: incoming.excludedFromTip ?? false)
         }
 
         tax = Decimal(string: wire.tax) ?? tax
