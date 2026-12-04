@@ -1,0 +1,36 @@
+{
+  "items": [
+    {
+      "name": "CARDAMOM LATTE",
+      "price": "5.75"
+    },
+    {
+      "name": "VEGETABLE SOUP",
+      "price": "7.50"
+    },
+    {
+      "name": "MARGHERITA PIZZA",
+      "price": "18.00"
+    },
+    {
+      "name": "GREEN CURRY",
+      "price": "16.50"
+    },
+    {
+      "name": "HOUSE FRIES",
+      "price": "5.00"
+    },
+    {
+      "name": "HAPPY HOUR DISC",
+      "price": "-5.00"
+    },
+    {
+      "name": "SURCHARGE (4.00%)",
+      "price": "1.91"
+    }
+  ],
+  "subtotal": "49.66",
+  "tax": "4.35",
+  "total": "54.01",
+  "tiltDegrees": -4
+}

@@ -1,0 +1,32 @@
+{
+  "items": [
+    {
+      "name": "DRAFT IPA",
+      "price": "16.00"
+    },
+    {
+      "name": "CHEESEBURGER",
+      "price": "27.00"
+    },
+    {
+      "name": "PAD THAI",
+      "price": "31.90"
+    },
+    {
+      "name": "MARGHERITA PIZZA",
+      "price": "18.00"
+    },
+    {
+      "name": "VEGETABLE SOUP",
+      "price": "7.50"
+    },
+    {
+      "name": "ICED TEA",
+      "price": "3.50"
+    }
+  ],
+  "subtotal": "103.90",
+  "tax": "9.09",
+  "total": "112.99",
+  "tiltDegrees": -4
+}

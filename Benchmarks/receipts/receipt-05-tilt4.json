@@ -1,0 +1,36 @@
+{
+  "items": [
+    {
+      "name": "CARDAMOM LATTE",
+      "price": "5.75"
+    },
+    {
+      "name": "MANGO STICKY RICE",
+      "price": "9.00"
+    },
+    {
+      "name": "ICED TEA",
+      "price": "3.50"
+    },
+    {
+      "name": "TIRAMISU",
+      "price": "9.25"
+    },
+    {
+      "name": "VEGETABLE SOUP",
+      "price": "7.50"
+    },
+    {
+      "name": "PAD THAI",
+      "price": "15.95"
+    },
+    {
+      "name": "SURCHARGE (4.00%)",
+      "price": "2.04"
+    }
+  ],
+  "subtotal": "52.99",
+  "tax": "4.64",
+  "total": "57.63",
+  "tiltDegrees": 4
+}

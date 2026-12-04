@@ -1,0 +1,28 @@
+{
+  "items": [
+    {
+      "name": "MARGHERITA PIZZA",
+      "price": "36.00"
+    },
+    {
+      "name": "HOUSE FRIES",
+      "price": "5.00"
+    },
+    {
+      "name": "CHICKEN WINGS",
+      "price": "14.50"
+    },
+    {
+      "name": "MANGO STICKY RICE",
+      "price": "9.00"
+    },
+    {
+      "name": "SURCHARGE (4.00%)",
+      "price": "2.58"
+    }
+  ],
+  "subtotal": "67.08",
+  "tax": "5.87",
+  "total": "72.95",
+  "tiltDegrees": 8
+}

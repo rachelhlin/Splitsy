@@ -1,0 +1,36 @@
+{
+  "items": [
+    {
+      "name": "VEGETABLE SOUP",
+      "price": "7.50"
+    },
+    {
+      "name": "DRAFT IPA",
+      "price": "8.00"
+    },
+    {
+      "name": "CARDAMOM LATTE",
+      "price": "5.75"
+    },
+    {
+      "name": "GREEN CURRY",
+      "price": "16.50"
+    },
+    {
+      "name": "PAD THAI",
+      "price": "15.95"
+    },
+    {
+      "name": "CASHEW CHICKEN",
+      "price": "32.50"
+    },
+    {
+      "name": "MARGHERITA PIZZA",
+      "price": "18.00"
+    }
+  ],
+  "subtotal": "104.20",
+  "tax": "9.12",
+  "total": "113.32",
+  "tiltDegrees": 8
+}
