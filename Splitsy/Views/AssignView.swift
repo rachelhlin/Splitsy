@@ -48,17 +48,19 @@ struct AssignView: View {
         }
         .navigationTitle("Who had what?")
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 8) {
+            VStack(spacing: 0) {
+                Divider()
                 if !bill.unassignedItems.isEmpty {
-                    Text("Assign \(bill.unassignedItems.count) more item(s) to continue")
+                    let count = bill.unassignedItems.count
+                    Text("Assign \(count) more \(count == 1 ? "item" : "items") to continue")
                         .font(.footnote.weight(.medium))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.orange.opacity(0.15), in: Capsule())
                         .foregroundStyle(.orange)
+                        .padding(.top, 10)
                 }
                 AgentBar(isWorking: $agentWorking)
             }
+            // solid, so list rows don't show through behind the label
+            .background(.bar)
         }
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
