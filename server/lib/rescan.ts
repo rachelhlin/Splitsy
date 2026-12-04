@@ -1,5 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { createClient } from "./agent.js";
 import { dollars, toCents } from "./bill.js";
+import { LIMITS } from "./validate.js";
 
 // sonnet is noticeably better at reading receipts, and this only runs once per scan
 export const DEFAULT_RESCAN_MODEL = "claude-sonnet-5-5";
@@ -22,6 +24,8 @@ export interface RescanResponse {
   verified: boolean;
   // > 1 means it had to correct itself
   attempts: number;
+  // subtotal minus item sum, if still off
+  discrepancy: string | null;
   stats: { inputTokens: number; outputTokens: number; model: string };
 }
 
@@ -70,12 +74,19 @@ interface Parsed {
   total: number | null;
 }
 
-function parse(input: unknown): Parsed {
-  const raw = input as { items?: { name?: unknown; price?: unknown }[]; subtotal?: unknown; tax?: unknown; total?: unknown };
-  const money = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? toCents(v) : null);
+// drop anything malformed
+export function parse(input: unknown): Parsed {
+  const raw = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
+  const money = (v: unknown) =>
+    typeof v === "number" && Number.isFinite(v) && Math.abs(v) * 100 <= LIMITS.maxMoneyCents ? toCents(v) : null;
+  const items = Array.isArray(raw.items) ? raw.items.slice(0, LIMITS.items) : [];
   return {
-    items: (raw.items ?? [])
-      .map((it) => ({ name: String(it.name ?? "").trim(), cents: money(it.price) }))
+    items: items
+      .map((it) => {
+        const item = (typeof it === "object" && it !== null ? it : {}) as Record<string, unknown>;
+        const name = typeof item.name === "string" ? item.name.trim().slice(0, LIMITS.itemNameLength) : "";
+        return { name, cents: money(item.price) };
+      })
       .filter((it): it is { name: string; cents: number } => it.name !== "" && it.cents !== null && it.cents !== 0),
     subtotal: money(raw.subtotal),
     tax: money(raw.tax),
@@ -83,13 +94,14 @@ function parse(input: unknown): Parsed {
   };
 }
 
-function check(p: Parsed): { ok: boolean; canCheck: boolean; feedback: string } {
+export function check(p: Parsed): { ok: boolean; canCheck: boolean; off: number; feedback: string } {
   const sum = p.items.reduce((s, it) => s + it.cents, 0);
   if (p.subtotal !== null) {
     const off = p.subtotal - sum;
     return {
       ok: off === 0,
       canCheck: true,
+      off,
       feedback: `Your items add up to $${dollars(sum)}, but the printed subtotal is $${dollars(p.subtotal)} (off by $${dollars(Math.abs(off))}). Look at the receipt again for a missed line, a misread digit, or a price matched to the wrong item, then submit the corrected receipt.`,
     };
   }
@@ -98,16 +110,17 @@ function check(p: Parsed): { ok: boolean; canCheck: boolean; feedback: string } 
     return {
       ok: off === 0,
       canCheck: true,
+      off,
       feedback: `Your items plus tax come to $${dollars(sum + p.tax)}, but the printed total is $${dollars(p.total)} (off by $${dollars(Math.abs(off))}). Look again and submit the corrected receipt.`,
     };
   }
-  return { ok: false, canCheck: false, feedback: "" };
+  return { ok: false, canCheck: false, off: 0, feedback: "" };
 }
 
 // if the items don't match the subtotal, tell Claude how far off it is and let it look again
 export async function rescanReceipt(
   request: RescanRequest,
-  client: Pick<Anthropic, "messages"> = new Anthropic(),
+  client: Pick<Anthropic, "messages"> = createClient(),
   model: string = process.env.RESCAN_MODEL || DEFAULT_RESCAN_MODEL,
 ): Promise<RescanResponse> {
   const messages: Anthropic.MessageParam[] = [
@@ -122,6 +135,7 @@ export async function rescanReceipt(
 
   const stats = { inputTokens: 0, outputTokens: 0, model };
   let best: Parsed | null = null;
+  let bestOff = Infinity;
   let verified = false;
   let attempts = 0;
 
@@ -129,7 +143,7 @@ export async function rescanReceipt(
     attempts++;
     const response = await client.messages.create({
       model,
-      max_tokens: 2048,
+      max_tokens: 4096,
       tools: [receiptTool],
       tool_choice: { type: "tool", name: "submit_receipt" },
       messages,
@@ -138,11 +152,16 @@ export async function rescanReceipt(
     stats.outputTokens += response.usage?.output_tokens ?? 0;
 
     const call = response.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
-    if (!call) break;
+    // hit max_tokens, so the list is incomplete
+    if (!call || response.stop_reason === "max_tokens") break;
 
     const reading = parse(call.input);
-    best = reading;
     const result = check(reading);
+    // keep the closest attempt
+    if (best === null || Math.abs(result.off) < bestOff) {
+      best = reading;
+      bestOff = Math.abs(result.off);
+    }
     if (result.ok) {
       verified = true;
       break;
@@ -157,6 +176,7 @@ export async function rescanReceipt(
   }
 
   if (!best) throw new Error("Claude didn't return a receipt.");
+  const final = check(best);
   const orNull = (c: number | null) => (c === null ? null : dollars(c));
   return {
     items: best.items.map((it) => ({ name: it.name, price: dollars(it.cents) })),
@@ -165,6 +185,7 @@ export async function rescanReceipt(
     total: orNull(best.total),
     verified,
     attempts,
+    discrepancy: final.canCheck && !verified ? dollars(final.off) : null,
     stats,
   };
 }

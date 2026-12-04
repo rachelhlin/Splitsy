@@ -7,7 +7,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { type AgentResponse, DEFAULT_MODEL, runAgent } from "../lib/agent.js";
-import { type WireBill, computeSplit, fromWire, subtotalCents, tipCents, toCents } from "../lib/bill.js";
+import { type Bill, type WireBill, fromWire, tipCents, toCents } from "../lib/bill.js";
+import { wrongAmounts } from "../lib/reply.js";
 import { type EvalCase, cases } from "./cases.js";
 
 const { values: args } = parseArgs({
@@ -28,6 +29,23 @@ interface Score {
   problems: string[];
 }
 
+
+// starting bill with the expected tip settings
+function expectedTipBill(c: EvalCase): Bill {
+  const bill = fromWire(c.bill);
+  const tip = c.expect.tip;
+  if (tip && "amount" in tip) {
+    bill.usesCustomTip = true;
+    bill.customTipCents = toCents(tip.amount);
+  }
+  if (tip && "percent" in tip) {
+    bill.usesCustomTip = false;
+    bill.tipPercent = tip.percent;
+    const excluded = new Set(tip.exclude ?? []);
+    for (const it of bill.items) it.excludedFromTip = excluded.has(it.id);
+  }
+  return bill;
+}
 
 const key = (names: string[]) => names.map((n) => n.trim().toLowerCase()).sort().join(" + ") || "(nobody)";
 
@@ -56,33 +74,24 @@ function score(c: EvalCase, bill: WireBill, reply: string): Score {
     problems.push(`people: got ${key(bill.people.map((p) => p.name))}, expected ${key(c.expect.people)}`);
   }
 
-  // compare in cents, doesn't matter how the agent set it
+  // compare tip in cents, and which items are excluded
   const start = fromWire(c.bill);
   const end = fromWire(bill);
-  let wantTip = tipCents(start);
-  if (c.expect.tip && "amount" in c.expect.tip) wantTip = toCents(c.expect.tip.amount);
-  if (c.expect.tip && "percent" in c.expect.tip) {
-    const excluded = (c.expect.tip.exclude ?? []).reduce(
-      (sum, id) => sum + toCents(c.bill.items.find((it) => it.id === id)!.price), 0);
-    wantTip = Math.round(((subtotalCents(start) - excluded) * c.expect.tip.percent) / 100);
-  }
+  const want = expectedTipBill(c);
+  const wantTip = tipCents(want);
   if (tipCents(end) !== wantTip) problems.push(`tip: got $${(tipCents(end) / 100).toFixed(2)}, expected $${(wantTip / 100).toFixed(2)}`);
+  const skipped = (b: Bill) => b.items.filter((it) => it.excludedFromTip).map((it) => it.name).sort().join(", ") || "(none)";
+  if (skipped(end) !== skipped(want)) problems.push(`left out of tip: got ${skipped(end)}, expected ${skipped(want)}`);
 
   const wantTax = c.expect.tax !== undefined ? toCents(c.expect.tax) : start.taxCents;
   if (end.taxCents !== wantTax) problems.push(`tax: got $${(end.taxCents / 100).toFixed(2)}, expected $${(wantTax / 100).toFixed(2)}`);
 
   if (c.expect.asks && !reply.includes("?")) problems.push("should have asked a question");
 
-  // any total quoted in the reply has to match the real split
-  let replyNumbersOk = true;
-  for (const person of computeSplit(end).people) {
-    const escaped = person.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const match = reply.match(new RegExp(`${escaped}\\W{0,4}\\$(\\d+\\.\\d{2})`, "i"));
-    if (match && match[1] !== person.total) {
-      replyNumbersOk = false;
-      problems.push(`reply says ${person.name} owes $${match[1]}, real total is $${person.total}`);
-    }
-  }
+  // no made-up amounts in the reply
+  const wrong = wrongAmounts(reply, end);
+  const replyNumbersOk = wrong.length === 0;
+  if (!replyNumbersOk) problems.push(`reply quotes amounts the code didn't calculate: ${wrong.join(", ")}`);
 
   return { pass: problems.length === 0, itemsCorrect, itemsTotal: c.bill.items.length, replyNumbersOk, problems };
 }
@@ -110,14 +119,13 @@ function checkCases(list: EvalCase[]) {
       items: c.bill.items.map((it) => ({ ...it, assignees: c.expect.items[it.id].map((n) => `P-${n}`) })),
       tax: c.expect.tax !== undefined ? c.expect.tax.toFixed(2) : c.bill.tax,
     };
-    const tip = c.expect.tip;
-    if (tip && "amount" in tip) Object.assign(perfect, { usesCustomTip: true, customTip: tip.amount.toFixed(2) });
-    if (tip && "percent" in tip) {
-      const start = fromWire(c.bill);
-      const excluded = (tip.exclude ?? []).reduce((s, id) => s + toCents(c.bill.items.find((it) => it.id === id)!.price), 0);
-      const cents = Math.round(((subtotalCents(start) - excluded) * tip.percent) / 100);
-      Object.assign(perfect, { usesCustomTip: true, customTip: (cents / 100).toFixed(2) });
-    }
+    const tipped = expectedTipBill(c);
+    Object.assign(perfect, {
+      usesCustomTip: tipped.usesCustomTip,
+      customTip: (tipped.customTipCents / 100).toFixed(2),
+      tipPercent: String(tipped.tipPercent),
+    });
+    perfect.items = perfect.items.map((it, i) => ({ ...it, excludedFromTip: tipped.items[i].excludedFromTip }));
     const s = score(c, perfect, c.expect.asks ? "Who had it?" : "");
     if (!s.pass) fail(`perfect answer doesn't pass: ${s.problems.join("; ")}`);
   }
@@ -172,6 +180,7 @@ async function main() {
     passRate: pct(passed, n),
     itemAccuracy: pct(items, itemsTotal),
     replyNumbersCorrect: pct(replyOk, n),
+    repliesReplaced: ok.filter((r) => r.stats?.replyReplaced).length,
     avgSeconds: avg((r) => r.seconds).toFixed(1),
     avgSteps: avg((r) => r.stats?.steps ?? 0).toFixed(1),
     avgInputTokens: Math.round(avg((r) => r.stats?.inputTokens ?? 0)),
@@ -183,7 +192,7 @@ async function main() {
 ──────── ${summary.model} ────────
 Cases passed:          ${passed}/${n} (${summary.passRate})
 Items assigned right:  ${items}/${itemsTotal} (${summary.itemAccuracy})
-Totals in reply right: ${summary.replyNumbersCorrect}
+Amounts in reply right: ${summary.replyNumbersCorrect}  (${summary.repliesReplaced} replaced by the guard)
 Avg time per split:    ${summary.avgSeconds}s  (${summary.avgSteps} Claude calls)
 Avg tokens per split:  ${summary.avgInputTokens} in / ${summary.avgOutputTokens} out
 ${summary.errors ? `Errors:                ${summary.errors}\n` : ""}`);

@@ -1,0 +1,903 @@
+[
+  {
+    "name": "brunch: shared items, a fee, 20% tip",
+    "input": {
+      "items": [
+        {
+          "cents": 900,
+          "people": [
+            0
+          ],
+          "excludedFromTip": false
+        },
+        {
+          "cents": 3400,
+          "people": [
+            1,
+            2
+          ],
+          "excludedFromTip": false
+        },
+        {
+          "cents": 1200,
+          "people": [
+            0,
+            1,
+            2
+          ],
+          "excludedFromTip": false
+        },
+        {
+          "cents": 2600,
+          "people": [
+            0
+          ],
+          "excludedFromTip": false
+        },
+        {
+          "cents": 324,
+          "people": [
+            0,
+            1,
+            2
+          ],
+          "excludedFromTip": false
+        }
+      ],
+      "peopleCount": 3,
+      "taxCents": 653,
+      "tipBasisPoints": 2000,
+      "customTipCents": null
+    },
+    "expected": {
+      "people": [
+        {
+          "items": [
+            [
+              0,
+              900
+            ],
+            [
+              2,
+              400
+            ],
+            [
+              3,
+              2600
+            ],
+            [
+              4,
+              108
+            ]
+          ],
+          "subtotal": 4008,
+          "tax": 311,
+          "tip": 802,
+          "total": 5121
+        },
+        {
+          "items": [
+            [
+              1,
+              1700
+            ],
+            [
+              2,
+              400
+            ],
+            [
+              4,
+              108
+            ]
+          ],
+          "subtotal": 2208,
+          "tax": 171,
+          "tip": 442,
+          "total": 2821
+        },
+        {
+          "items": [
+            [
+              1,
+              1700
+            ],
+            [
+              2,
+              400
+            ],
+            [
+              4,
+              108
+            ]
+          ],
+          "subtotal": 2208,
+          "tax": 171,
+          "tip": 441,
+          "total": 2820
+        }
+      ],
+      "subtotal": 8424,
+      "tippableSubtotal": 8424,
+      "tip": 1685,
+      "total": 10762,
+      "unassigned": {
+        "subtotal": 0,
+        "tax": 0,
+        "tip": 0,
+        "total": 0
+      }
+    }
+  },
+  {
+    "name": "three-way split with leftover cents everywhere",
+    "input": {
+      "items": [
+        {
+          "cents": 1000,
+          "people": [
+            0,
+            1,
+            2
+          ],
+          "excludedFromTip": false
+        },
+        {
+          "cents": 701,
+          "people": [
+            0,
+            1,
+            2
+          ],
+          "excludedFromTip": false
+        }
+      ],
+      "peopleCount": 3,
+      "taxCents": 149,
+      "tipBasisPoints": 1800,
+      "customTipCents": null
+    },
+    "expected": {
+      "people": [
+        {
+          "items": [
+            [
+              0,
+              334
+            ],
+            [
+              1,
+              233
+            ]
+          ],
+          "subtotal": 567,
+          "tax": 50,
+          "tip": 102,
+          "total": 719
+        },
+        {
+          "items": [
+            [
+              0,
+              333
+            ],
+            [
+              1,
+              234
+            ]
+          ],
+          "subtotal": 567,
+          "tax": 50,
+          "tip": 102,
+          "total": 719
+        },
+        {
+          "items": [
+            [
+              0,
+              333
+            ],
+            [
+              1,
+              234
+            ]
+          ],
+          "subtotal": 567,
+          "tax": 49,
+          "tip": 102,
+          "total": 718
+        }
+      ],
+      "subtotal": 1701,
+      "tippableSubtotal": 1701,
+      "tip": 306,
+      "total": 2156,
+      "unassigned": {
+        "subtotal": 0,
+        "tax": 0,
+        "tip": 0,
+        "total": 0
+      }
+    }
+  },
+  {
+    "name": "no tip on the drink: drink-only person pays no tip",
+    "input": {
+      "items": [
+        {
+          "cents": 900,
+          "people": [
+            0
+          ],
+          "excludedFromTip": true
+        },
+        {
+          "cents": 7524,
+          "people": [
+            1
+          ],
+          "excludedFromTip": false
+        }
+      ],
+      "peopleCount": 2,
+      "taxCents": 0,
+      "tipBasisPoints": 2000,
+      "customTipCents": null
+    },
+    "expected": {
+      "people": [
+        {
+          "items": [
+            [
+              0,
+              900
+            ]
+          ],
+          "subtotal": 900,
+          "tax": 0,
+          "tip": 0,
+          "total": 900
+        },
+        {
+          "items": [
+            [
+              1,
+              7524
+            ]
+          ],
+          "subtotal": 7524,
+          "tax": 0,
+          "tip": 1505,
+          "total": 9029
+        }
+      ],
+      "subtotal": 8424,
+      "tippableSubtotal": 7524,
+      "tip": 1505,
+      "total": 9929,
+      "unassigned": {
+        "subtotal": 0,
+        "tax": 0,
+        "tip": 0,
+        "total": 0
+      }
+    }
+  },
+  {
+    "name": "fixed tip shared only by tippable items",
+    "input": {
+      "items": [
+        {
+          "cents": 1600,
+          "people": [
+            0
+          ],
+          "excludedFromTip": true
+        },
+        {
+          "cents": 1600,
+          "people": [
+            1
+          ],
+          "excludedFromTip": true
+        },
+        {
+          "cents": 4200,
+          "people": [
+            0,
+            1,
+            2
+          ],
+          "excludedFromTip": false
+        }
+      ],
+      "peopleCount": 3,
+      "taxCents": 512,
+      "tipBasisPoints": 1800,
+      "customTipCents": 1500
+    },
+    "expected": {
+      "people": [
+        {
+          "items": [
+            [
+              0,
+              1600
+            ],
+            [
+              2,
+              1400
+            ]
+          ],
+          "subtotal": 3000,
+          "tax": 208,
+          "tip": 500,
+          "total": 3708
+        },
+        {
+          "items": [
+            [
+              1,
+              1600
+            ],
+            [
+              2,
+              1400
+            ]
+          ],
+          "subtotal": 3000,
+          "tax": 207,
+          "tip": 500,
+          "total": 3707
+        },
+        {
+          "items": [
+            [
+              2,
+              1400
+            ]
+          ],
+          "subtotal": 1400,
+          "tax": 97,
+          "tip": 500,
+          "total": 1997
+        }
+      ],
+      "subtotal": 7400,
+      "tippableSubtotal": 4200,
+      "tip": 1500,
+      "total": 9412,
+      "unassigned": {
+        "subtotal": 0,
+        "tax": 0,
+        "tip": 0,
+        "total": 0
+      }
+    }
+  },
+  {
+    "name": "discount line shared by everyone",
+    "input": {
+      "items": [
+        {
+          "cents": 2000,
+          "people": [
+            0
+          ],
+          "excludedFromTip": false
+        },
+        {
+          "cents": 1500,
+          "people": [
+            1
+          ],
+          "excludedFromTip": false
+        },
+        {
+          "cents": -500,
+          "people": [
+            0,
+            1
+          ],
+          "excludedFromTip": false
+        }
+      ],
+      "peopleCount": 2,
+      "taxCents": 270,
+      "tipBasisPoints": 1800,
+      "customTipCents": null
+    },
+    "expected": {
+      "people": [
+        {
+          "items": [
+            [
+              0,
+              2000
+            ],
+            [
+              2,
+              -250
+            ]
+          ],
+          "subtotal": 1750,
+          "tax": 158,
+          "tip": 315,
+          "total": 2223
+        },
+        {
+          "items": [
+            [
+              1,
+              1500
+            ],
+            [
+              2,
+              -250
+            ]
+          ],
+          "subtotal": 1250,
+          "tax": 112,
+          "tip": 225,
+          "total": 1587
+        }
+      ],
+      "subtotal": 3000,
+      "tippableSubtotal": 3000,
+      "tip": 540,
+      "total": 3810,
+      "unassigned": {
+        "subtotal": 0,
+        "tax": 0,
+        "tip": 0,
+        "total": 0
+      }
+    }
+  },
+  {
+    "name": "unassigned item keeps its own tax and tip",
+    "input": {
+      "items": [
+        {
+          "cents": 1200,
+          "people": [
+            0
+          ],
+          "excludedFromTip": false
+        },
+        {
+          "cents": 800,
+          "people": [],
+          "excludedFromTip": false
+        },
+        {
+          "cents": 1000,
+          "people": [
+            1
+          ],
+          "excludedFromTip": false
+        }
+      ],
+      "peopleCount": 2,
+      "taxCents": 300,
+      "tipBasisPoints": 2000,
+      "customTipCents": null
+    },
+    "expected": {
+      "people": [
+        {
+          "items": [
+            [
+              0,
+              1200
+            ]
+          ],
+          "subtotal": 1200,
+          "tax": 120,
+          "tip": 240,
+          "total": 1560
+        },
+        {
+          "items": [
+            [
+              2,
+              1000
+            ]
+          ],
+          "subtotal": 1000,
+          "tax": 100,
+          "tip": 200,
+          "total": 1300
+        }
+      ],
+      "subtotal": 3000,
+      "tippableSubtotal": 3000,
+      "tip": 600,
+      "total": 3900,
+      "unassigned": {
+        "subtotal": 800,
+        "tax": 80,
+        "tip": 160,
+        "total": 1040
+      }
+    }
+  },
+  {
+    "name": "fractional tip percent",
+    "input": {
+      "items": [
+        {
+          "cents": 3333,
+          "people": [
+            0,
+            1
+          ],
+          "excludedFromTip": false
+        }
+      ],
+      "peopleCount": 2,
+      "taxCents": 0,
+      "tipBasisPoints": 1750,
+      "customTipCents": null
+    },
+    "expected": {
+      "people": [
+        {
+          "items": [
+            [
+              0,
+              1667
+            ]
+          ],
+          "subtotal": 1667,
+          "tax": 0,
+          "tip": 292,
+          "total": 1959
+        },
+        {
+          "items": [
+            [
+              0,
+              1666
+            ]
+          ],
+          "subtotal": 1666,
+          "tax": 0,
+          "tip": 291,
+          "total": 1957
+        }
+      ],
+      "subtotal": 3333,
+      "tippableSubtotal": 3333,
+      "tip": 583,
+      "total": 3916,
+      "unassigned": {
+        "subtotal": 0,
+        "tax": 0,
+        "tip": 0,
+        "total": 0
+      }
+    }
+  },
+  {
+    "name": "leftover cents rotate across items",
+    "input": {
+      "items": [
+        {
+          "cents": 100,
+          "people": [
+            0,
+            1,
+            2
+          ],
+          "excludedFromTip": false
+        },
+        {
+          "cents": 100,
+          "people": [
+            0,
+            1,
+            2
+          ],
+          "excludedFromTip": false
+        },
+        {
+          "cents": 100,
+          "people": [
+            0,
+            1,
+            2
+          ],
+          "excludedFromTip": false
+        }
+      ],
+      "peopleCount": 3,
+      "taxCents": 0,
+      "tipBasisPoints": 0,
+      "customTipCents": null
+    },
+    "expected": {
+      "people": [
+        {
+          "items": [
+            [
+              0,
+              34
+            ],
+            [
+              1,
+              33
+            ],
+            [
+              2,
+              33
+            ]
+          ],
+          "subtotal": 100,
+          "tax": 0,
+          "tip": 0,
+          "total": 100
+        },
+        {
+          "items": [
+            [
+              0,
+              33
+            ],
+            [
+              1,
+              34
+            ],
+            [
+              2,
+              33
+            ]
+          ],
+          "subtotal": 100,
+          "tax": 0,
+          "tip": 0,
+          "total": 100
+        },
+        {
+          "items": [
+            [
+              0,
+              33
+            ],
+            [
+              1,
+              33
+            ],
+            [
+              2,
+              34
+            ]
+          ],
+          "subtotal": 100,
+          "tax": 0,
+          "tip": 0,
+          "total": 100
+        }
+      ],
+      "subtotal": 300,
+      "tippableSubtotal": 300,
+      "tip": 0,
+      "total": 300,
+      "unassigned": {
+        "subtotal": 0,
+        "tax": 0,
+        "tip": 0,
+        "total": 0
+      }
+    }
+  },
+  {
+    "name": "person with nothing assigned",
+    "input": {
+      "items": [
+        {
+          "cents": 2500,
+          "people": [
+            0
+          ],
+          "excludedFromTip": false
+        }
+      ],
+      "peopleCount": 2,
+      "taxCents": 200,
+      "tipBasisPoints": 1500,
+      "customTipCents": null
+    },
+    "expected": {
+      "people": [
+        {
+          "items": [
+            [
+              0,
+              2500
+            ]
+          ],
+          "subtotal": 2500,
+          "tax": 200,
+          "tip": 375,
+          "total": 3075
+        },
+        {
+          "items": [],
+          "subtotal": 0,
+          "tax": 0,
+          "tip": 0,
+          "total": 0
+        }
+      ],
+      "subtotal": 2500,
+      "tippableSubtotal": 2500,
+      "tip": 375,
+      "total": 3075,
+      "unassigned": {
+        "subtotal": 0,
+        "tax": 0,
+        "tip": 0,
+        "total": 0
+      }
+    }
+  },
+  {
+    "name": "everything left out of the tip but a fixed tip was given",
+    "input": {
+      "items": [
+        {
+          "cents": 1000,
+          "people": [
+            0
+          ],
+          "excludedFromTip": true
+        },
+        {
+          "cents": 1000,
+          "people": [
+            1
+          ],
+          "excludedFromTip": true
+        }
+      ],
+      "peopleCount": 2,
+      "taxCents": 100,
+      "tipBasisPoints": 1800,
+      "customTipCents": 400
+    },
+    "expected": {
+      "people": [
+        {
+          "items": [
+            [
+              0,
+              1000
+            ]
+          ],
+          "subtotal": 1000,
+          "tax": 50,
+          "tip": 200,
+          "total": 1250
+        },
+        {
+          "items": [
+            [
+              1,
+              1000
+            ]
+          ],
+          "subtotal": 1000,
+          "tax": 50,
+          "tip": 200,
+          "total": 1250
+        }
+      ],
+      "subtotal": 2000,
+      "tippableSubtotal": 0,
+      "tip": 400,
+      "total": 2500,
+      "unassigned": {
+        "subtotal": 0,
+        "tax": 0,
+        "tip": 0,
+        "total": 0
+      }
+    }
+  },
+  {
+    "name": "empty bill",
+    "input": {
+      "items": [],
+      "peopleCount": 2,
+      "taxCents": 0,
+      "tipBasisPoints": 1800,
+      "customTipCents": null
+    },
+    "expected": {
+      "people": [
+        {
+          "items": [],
+          "subtotal": 0,
+          "tax": 0,
+          "tip": 0,
+          "total": 0
+        },
+        {
+          "items": [],
+          "subtotal": 0,
+          "tax": 0,
+          "tip": 0,
+          "total": 0
+        }
+      ],
+      "subtotal": 0,
+      "tippableSubtotal": 0,
+      "tip": 0,
+      "total": 0,
+      "unassigned": {
+        "subtotal": 0,
+        "tax": 0,
+        "tip": 0,
+        "total": 0
+      }
+    }
+  },
+  {
+    "name": "duplicate person index on one item counts once",
+    "input": {
+      "items": [
+        {
+          "cents": 999,
+          "people": [
+            1,
+            0,
+            1
+          ],
+          "excludedFromTip": false
+        }
+      ],
+      "peopleCount": 2,
+      "taxCents": 81,
+      "tipBasisPoints": 2000,
+      "customTipCents": null
+    },
+    "expected": {
+      "people": [
+        {
+          "items": [
+            [
+              0,
+              500
+            ]
+          ],
+          "subtotal": 500,
+          "tax": 41,
+          "tip": 100,
+          "total": 641
+        },
+        {
+          "items": [
+            [
+              0,
+              499
+            ]
+          ],
+          "subtotal": 499,
+          "tax": 40,
+          "tip": 100,
+          "total": 639
+        }
+      ],
+      "subtotal": 999,
+      "tippableSubtotal": 999,
+      "tip": 200,
+      "total": 1280,
+      "unassigned": {
+        "subtotal": 0,
+        "tax": 0,
+        "tip": 0,
+        "total": 0
+      }
+    }
+  }
+]
