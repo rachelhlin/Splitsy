@@ -66,6 +66,9 @@ final class Bill {
     // matches the server's limit
     static let maxNameLength = 40
 
+    // changes on reset (RootView uses it to go back to the first screen)
+    private(set) var sessionID = UUID()
+
     // MARK: Totals
 
     var subtotal: Decimal { items.reduce(0) { $0 + $1.price } }
@@ -143,6 +146,7 @@ final class Bill {
         printedSubtotal = nil
         printedTotal = nil
         nextColorIndex = 0
+        sessionID = UUID()
     }
 
     // MARK: Splitting
