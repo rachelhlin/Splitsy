@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import PhotosUI
 import VisionKit
@@ -28,7 +29,14 @@ struct ItemsView: View {
                 HStack {
                     if VNDocumentCameraViewController.isSupported {
                         Button {
-                            showingCamera = true
+                            // say how to fix it instead of opening a scanner that can't use the camera
+                            switch AVCaptureDevice.authorizationStatus(for: .video) {
+                            case .denied, .restricted:
+                                errorMessage = "Splitsy can't use the camera. Turn it on in Settings > Privacy & Security > Camera, or use From photos."
+                            default:
+                                errorMessage = nil
+                                showingCamera = true
+                            }
                         } label: {
                             Label("Scan receipt", systemImage: "doc.viewfinder")
                         }
@@ -242,6 +250,8 @@ struct ItemsView: View {
             fixed.subtotal = fixed.subtotal ?? before.subtotal
             fixed.total = fixed.total ?? before.total
             fixed.tax = fixed.tax ?? before.tax
+            // Claude doesn't report gratuity lines, so keep the one OCR found
+            fixed.gratuity = before.gratuity
             receiptBeforeFix = before
             withAnimation { bill.load(fixed) }
 
@@ -286,6 +296,7 @@ struct ItemsView: View {
         receipt.subtotal = bill.printedSubtotal
         receipt.tax = bill.tax
         receipt.total = bill.printedTotal
+        receipt.gratuity = bill.receiptGratuity
         return receipt
     }
 }

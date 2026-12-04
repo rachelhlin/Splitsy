@@ -59,6 +59,8 @@ final class Bill {
     // printed on the receipt (if OCR found them), used to check the scan
     var printedSubtotal: Decimal?
     var printedTotal: Decimal?
+    // gratuity or service charge printed on the receipt, used as the tip
+    var receiptGratuity: Decimal?
 
     // keeps colors unique after someone's removed
     var nextColorIndex = 0
@@ -102,8 +104,15 @@ final class Bill {
         printedSubtotal = receipt.subtotal
         printedTotal = receipt.total
         tax = receipt.tax ?? 0
-        usesCustomTip = false
-        customTip = 0
+        // the restaurant already added a tip; adding the default percent too would double it
+        receiptGratuity = receipt.gratuity
+        if let gratuity = receipt.gratuity, gratuity > 0 {
+            usesCustomTip = true
+            customTip = gratuity
+        } else {
+            usesCustomTip = false
+            customTip = 0
+        }
     }
 
     // changes whenever anything the split depends on changes; used to spot edits
@@ -158,6 +167,7 @@ final class Bill {
         customTip = 0
         printedSubtotal = nil
         printedTotal = nil
+        receiptGratuity = nil
         nextColorIndex = 0
         sessionID = UUID()
     }

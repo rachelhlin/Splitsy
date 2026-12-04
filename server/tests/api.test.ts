@@ -88,6 +88,14 @@ test("history and names are checked too", () => {
   assert.equal(validateAgentRequest({ bill: goodBill(), message: " hi ", userName: "" }).userName, undefined);
 });
 
+test("regression: names are measured like the app measures them, so emoji don't make them too long", () => {
+  const named = (name: string) => ({ ...goodBill(), people: [{ id: "B1", name }], items: [] });
+  // 40 emoji is 80 UTF-16 units, which used to be rejected even though the app allows 40 characters
+  assert.doesNotThrow(() => validateBill(named("🍔".repeat(40))));
+  assert.doesNotThrow(() => validateBill(named("👩‍👩‍👧".repeat(40))));
+  assert.throws(() => validateBill(named("🍔".repeat(41))), /1-40 characters/);
+});
+
 test("rescan rejects non-base64 images and unsupported types", async () => {
   assert.equal((await rescan(req({ image: "not base64!", mediaType: "image/jpeg" }))).status, 400);
   assert.equal((await rescan(req({ image: "aGVsbG8=", mediaType: "image/gif" }))).status, 400);
