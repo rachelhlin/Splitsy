@@ -1,32 +1,36 @@
 {
   "items": [
     {
-      "name": "DRAFT IPA",
-      "price": "16.00"
+      "name": "Cardamom Latte",
+      "price": "11.50"
     },
     {
-      "name": "CHEESEBURGER",
-      "price": "27.00"
+      "name": "Vegetable Soup",
+      "price": "15.00"
     },
     {
-      "name": "PAD THAI",
-      "price": "31.90"
+      "name": "Cheeseburger",
+      "price": "13.50"
     },
     {
-      "name": "MARGHERITA PIZZA",
-      "price": "18.00"
+      "name": "Draft IPA",
+      "price": "8.00"
     },
     {
-      "name": "VEGETABLE SOUP",
-      "price": "7.50"
+      "name": "Margherita Pizza",
+      "price": "36.00"
     },
     {
-      "name": "ICED TEA",
-      "price": "3.50"
+      "name": "Caesar Salad",
+      "price": "11.00"
+    },
+    {
+      "name": "SURCHARGE (4.00%)",
+      "price": "3.80"
     }
   ],
-  "subtotal": "103.90",
-  "tax": "9.09",
-  "total": "112.99",
+  "subtotal": "98.80",
+  "tax": "8.64",
+  "total": "107.44",
   "tiltDegrees": -4
 }

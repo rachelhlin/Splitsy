@@ -14,7 +14,7 @@
     },
     {
       "name": "SPARKLING WATER",
-      "price": "8.00"
+      "price": "4.00"
     },
     {
       "name": "CAESAR SALAD",
@@ -25,12 +25,12 @@
       "price": "17.75"
     },
     {
-      "name": "SURCHARGE (4.00%)",
-      "price": "2.38"
+      "name": "HAPPY HOUR DISC",
+      "price": "-3.00"
     }
   ],
-  "subtotal": "61.83",
-  "tax": "5.41",
-  "total": "67.24",
+  "subtotal": "52.45",
+  "tax": "4.59",
+  "total": "57.04",
   "tiltDegrees": 8
 }

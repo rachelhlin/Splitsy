@@ -3,7 +3,7 @@ import { checkSecret, json, rateLimit, readJson } from "../lib/http.js";
 import { rescanReceipt } from "../lib/rescan.js";
 import { validateRescanRequest } from "../lib/validate.js";
 
-// POST /api/rescan { image, mediaType, ocrRows? }
+// POST /api/rescan { image, mediaType, ocrRows?, ocrSubtotal? }
 // called when OCR doesn't match the printed subtotal
 export async function POST(request: Request): Promise<Response> {
   const denied = checkSecret(request) ?? rateLimit(request, "rescan", 6);
