@@ -5,7 +5,7 @@ import PackageDescription
 // The app still builds these files through the Xcode project.
 let package = Package(
     name: "SplitsyCore",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v14)],
     products: [
         .executable(name: "ocr-bench", targets: ["ocr-bench"]),
     ],
