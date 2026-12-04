@@ -1,9 +1,11 @@
 // claude is mocked, no API key needed
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type Anthropic from "@anthropic-ai/sdk";
+import Anthropic from "@anthropic-ai/sdk";
 import { computeSplit, fromWire, tipCents, type WireBill } from "../lib/bill.js";
 import { cleanHistory, runAgent } from "../lib/agent.js";
+import { Deadline } from "../lib/deadline.js";
+import { stripAmounts } from "../lib/reply.js";
 import { BillSession, ToolError } from "../lib/tools.js";
 
 const morningGlory = (): WireBill => ({
@@ -121,37 +123,62 @@ test("agent loop: add a person, assign items, check the split, reply", async () 
   assert.deepEqual(result.bill.items[1].assignees.length, 2); // sam + priya
   assert.ok(result.actions.includes("Added Priya"));
   assert.equal(result.reply, "Assigned everything and added Priya.");
-  assert.equal(result.stats.replyReplaced, false);
+  assert.equal(result.stats.amountsRemoved, false);
 
   // split in the response matches the bill
   assert.deepEqual(result.split, computeSplit(fromWire(result.bill)));
   assert.deepEqual(result.split.unassignedItems, []);
 });
 
-test("a reply quoting a wrong amount is replaced, keeping the question", async () => {
+test("sentences quoting amounts are dropped and questions kept", async () => {
   const bill = morningGlory();
   bill.items.forEach((it) => (it.assignees = ["B1"]));
-  const script = [textReply("Rachel owes $99.99. Who had the steak?")];
-  const result = await runAgent({ bill, message: "hi", userName: "Rachel" }, scripted(script));
-  assert.equal(result.stats.replyReplaced, true);
-  assert.equal(result.reply, "Done. Everyone's totals are below. Who had the steak?");
+  const result = await runAgent({ bill, message: "hi", userName: "Rachel" }, scripted([textReply("Rachel owes $99.99. Who had the steak?")]));
+  assert.equal(result.stats.amountsRemoved, true);
+  assert.equal(result.reply, "Who had the steak?");
 });
 
-test("a reply quoting a real amount is left alone", async () => {
+test("even a correct amount is dropped, since the app shows the totals itself", async () => {
   const bill = morningGlory();
   bill.items.forEach((it) => (it.assignees = ["B1"]));
   const total = computeSplit(fromWire(bill)).people[0].total;
   const result = await runAgent({ bill, message: "hi" }, scripted([textReply(`All yours, Rachel: $${total}.`)]));
-  assert.equal(result.stats.replyReplaced, false);
-  assert.equal(result.reply, `All yours, Rachel: $${total}.`);
+  assert.equal(result.reply, "Done. Everyone's totals are below.");
+});
+
+test("regression: large and comma amounts are caught, and amount-free replies pass through", () => {
+  assert.deepEqual(stripAmounts("The tray was $1,234.56. Anything else?"), { reply: "Anything else?", removed: true });
+  assert.deepEqual(stripAmounts("Sam owes 1234.56 now."), { reply: "Done. Everyone's totals are below.", removed: true });
+  assert.deepEqual(stripAmounts("Split the nachos three ways and set a 20% tip."), { reply: "Split the nachos three ways and set a 20% tip.", removed: false });
 });
 
 test("the loop stops at the deadline instead of running past Vercel's limit", async () => {
   let clock = 0;
   const forever = { messages: { create: async () => { clock += 15_000; return toolCall("get_split", {}) as Anthropic.Message; } } } as unknown as Pick<Anthropic, "messages">;
-  const result = await runAgent({ bill: morningGlory(), message: "hi" }, forever, "test", () => clock);
-  assert.equal(result.stats.steps, 3); // 0s, 15s, 30s start a call; 45s doesn't
+  const result = await runAgent({ bill: morningGlory(), message: "hi" }, forever, "test", new Deadline(50_000, () => clock));
+  assert.equal(result.stats.steps, 4); // calls start at 0, 15, 30 and 45s; at 60s nothing is left
+  assert.equal(result.stats.timedOut, true);
   assert.match(result.reply, /couldn't finish/);
+});
+
+test("running out of time mid-way keeps the changes already made", async () => {
+  let calls = 0;
+  const client = {
+    messages: {
+      create: async () => {
+        if (calls++ === 0) return toolCall("set_assignments", { assignments: [{ item_id: "i1", person_ids: ["p1"] }] }) as Anthropic.Message;
+        throw new Anthropic.APIUserAbortError();
+      },
+    },
+  } as unknown as Pick<Anthropic, "messages">;
+  const result = await runAgent({ bill: morningGlory(), message: "hi" }, client);
+  assert.equal(result.stats.timedOut, true);
+  assert.deepEqual(result.bill.items[0].assignees, ["B1"]);
+});
+
+test("running out of time before any progress is an error", async () => {
+  const client = { messages: { create: async () => { throw new Anthropic.APIUserAbortError(); } } } as unknown as Pick<Anthropic, "messages">;
+  await assert.rejects(runAgent({ bill: morningGlory(), message: "hi" }, client), Anthropic.APIUserAbortError);
 });
 
 test("an empty or tool-less response ends the loop cleanly", async () => {

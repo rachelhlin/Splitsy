@@ -4,11 +4,12 @@
 //   npm run eval -- --runs 3                      # run each case 3 times
 //   npm run eval -- --only bar-ambiguous          # one case
 //   npm run eval -- --check                       # just validate the cases
+//   npm run eval -- --input-price 1 --output-price 5   # $ per million tokens, for a cost estimate
+import { execSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { type AgentResponse, DEFAULT_MODEL, runAgent } from "../lib/agent.js";
 import { type Bill, type WireBill, fromWire, tipCents, toCents } from "../lib/bill.js";
-import { wrongAmounts } from "../lib/reply.js";
 import { type EvalCase, cases } from "./cases.js";
 
 const { values: args } = parseArgs({
@@ -18,6 +19,8 @@ const { values: args } = parseArgs({
     only: { type: "string" },
     check: { type: "boolean", default: false },
     concurrency: { type: "string", default: "4" },
+    "input-price": { type: "string" },
+    "output-price": { type: "string" },
   },
 });
 
@@ -25,7 +28,6 @@ interface Score {
   pass: boolean;
   itemsCorrect: number;
   itemsTotal: number;
-  replyNumbersOk: boolean;
   problems: string[];
 }
 
@@ -89,11 +91,10 @@ function score(c: EvalCase, bill: WireBill, reply: string): Score {
   if (c.expect.asks && !reply.includes("?")) problems.push("should have asked a question");
 
   // no made-up amounts in the reply
-  const wrong = wrongAmounts(reply, end);
-  const replyNumbersOk = wrong.length === 0;
-  if (!replyNumbersOk) problems.push(`reply quotes amounts the code didn't calculate: ${wrong.join(", ")}`);
+  // the server strips amounts, so one showing up here means that broke
+  if (/\$\s?\d/.test(reply)) problems.push("reply contains a dollar amount");
 
-  return { pass: problems.length === 0, itemsCorrect, itemsTotal: c.bill.items.length, replyNumbersOk, problems };
+  return { pass: problems.length === 0, itemsCorrect, itemsTotal: c.bill.items.length, problems };
 }
 
 // --check
@@ -157,7 +158,7 @@ async function main() {
         for (const p of s.problems) console.log(`    ${p}`);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        results.push({ id: c.id, run, score: { pass: false, itemsCorrect: 0, itemsTotal: c.bill.items.length, replyNumbersOk: false, problems: [message] }, reply: "", seconds: 0, error: message });
+        results.push({ id: c.id, run, score: { pass: false, itemsCorrect: 0, itemsTotal: c.bill.items.length, problems: [message] }, reply: "", seconds: 0, error: message });
         console.log(`✗ ${c.id}  ERROR: ${message}`);
       }
     }
@@ -170,7 +171,6 @@ async function main() {
   const passed = results.filter((r) => r.score.pass).length;
   const items = results.reduce((s, r) => s + r.score.itemsCorrect, 0);
   const itemsTotal = results.reduce((s, r) => s + r.score.itemsTotal, 0);
-  const replyOk = results.filter((r) => r.score.replyNumbersOk).length;
   const avg = (f: (r: (typeof ok)[number]) => number) => ok.reduce((s, r) => s + f(r), 0) / Math.max(ok.length, 1);
 
   const summary = {
@@ -179,8 +179,7 @@ async function main() {
     runs,
     passRate: pct(passed, n),
     itemAccuracy: pct(items, itemsTotal),
-    replyNumbersCorrect: pct(replyOk, n),
-    repliesReplaced: ok.filter((r) => r.stats?.replyReplaced).length,
+    repliesWithAmountsRemoved: ok.filter((r) => r.stats?.amountsRemoved).length,
     avgSeconds: avg((r) => r.seconds).toFixed(1),
     avgSteps: avg((r) => r.stats?.steps ?? 0).toFixed(1),
     avgInputTokens: Math.round(avg((r) => r.stats?.inputTokens ?? 0)),
@@ -192,16 +191,48 @@ async function main() {
 ──────── ${summary.model} ────────
 Cases passed:          ${passed}/${n} (${summary.passRate})
 Items assigned right:  ${items}/${itemsTotal} (${summary.itemAccuracy})
-Amounts in reply right: ${summary.replyNumbersCorrect}  (${summary.repliesReplaced} replaced by the guard)
+Replies that quoted amounts: ${summary.repliesWithAmountsRemoved} (removed before reaching the app)
 Avg time per split:    ${summary.avgSeconds}s  (${summary.avgSteps} Claude calls)
 Avg tokens per split:  ${summary.avgInputTokens} in / ${summary.avgOutputTokens} out
 ${summary.errors ? `Errors:                ${summary.errors}\n` : ""}`);
-  console.log("Cost per split = tokens × the model's price per token (see Anthropic's pricing page).");
+  const inPrice = Number(args["input-price"]), outPrice = Number(args["output-price"]);
+  const costPerSplit = inPrice > 0 && outPrice > 0
+    ? (summary.avgInputTokens * inPrice + summary.avgOutputTokens * outPrice) / 1_000_000
+    : null;
+  console.log(costPerSplit === null
+    ? "Pass --input-price and --output-price (dollars per million tokens, from Anthropic's pricing page) to estimate cost."
+    : `Estimated cost per split: $${costPerSplit.toFixed(4)}`);
 
   mkdirSync(new URL("./results/", import.meta.url), { recursive: true });
   const file = new URL(`./results/${args.model}-${new Date().toISOString().slice(0, 16).replace(":", "")}.json`, import.meta.url);
   writeFileSync(file, JSON.stringify({ summary, results }, null, 2));
   console.log(`Saved details to evals/results/${file.pathname.split("/").pop()}`);
+
+  // small summary meant to be committed, so the README numbers can be traced to a run.
+  // case ids and pass/fail only, no replies.
+  if (!args.only) {
+    let commit = "unknown";
+    try {
+      commit = execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+    } catch {}
+    const record = {
+      date: new Date().toISOString().slice(0, 10),
+      commit,
+      ...summary,
+      passed: `${passed}/${n}`,
+      itemsRight: `${items}/${itemsTotal}`,
+      estimatedCostPerSplit: costPerSplit === null ? null : Number(costPerSplit.toFixed(5)),
+      perCase: selected.map((c) => ({
+        id: c.id,
+        passed: results.filter((r) => r.id === c.id && r.score.pass).length,
+        runs,
+      })),
+    };
+    const out = new URL(`./summaries/${args.model}.json`, import.meta.url);
+    mkdirSync(new URL("./summaries/", import.meta.url), { recursive: true });
+    writeFileSync(out, JSON.stringify(record, null, 2) + "\n");
+    console.log(`Summary for the repo: evals/summaries/${args.model}.json`);
+  }
 }
 
 await main();

@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { createClient } from "./agent.js";
+import { Deadline, isDeadlineError } from "./deadline.js";
 import { dollars, toCents } from "./bill.js";
 import { LIMITS } from "./validate.js";
 
@@ -13,19 +14,35 @@ export interface RescanRequest {
   mediaType: "image/jpeg" | "image/png";
   // phone OCR text, used as a hint
   ocrRows?: string[];
+  // subtotal the phone's OCR read, used as an independent check on Claude's reading
+  ocrSubtotal?: string;
 }
+
+// what the items were checked against:
+//   matches-phone     items add up to the subtotal the phone read (independent of Claude)
+//   matches-claude    items add up to Claude's subtotal; the phone didn't read one
+//   readings-disagree items match Claude's subtotal, but the phone read a different one
+//   off               items don't add up to either reading
+//   none              no subtotal or total printed to check against
+export type SubtotalCheck = "matches-phone" | "matches-claude" | "readings-disagree" | "off" | "none";
 
 export interface RescanResponse {
   items: { name: string; price: string }[];
   subtotal: string | null;
   tax: string | null;
   total: string | null;
-  // items add up to the printed subtotal
-  verified: boolean;
+  // adding up proves the list is consistent with a subtotal reading, not that every
+  // item is right (two wrong prices can cancel out)
+  reconciled: boolean;
+  check: SubtotalCheck;
+  // Claude's own reading, so the app can show both when they disagree
+  claudeSubtotal: string | null;
+  // subtotal minus item sum, when not reconciled
+  discrepancy: string | null;
   // > 1 means it had to correct itself
   attempts: number;
-  // subtotal minus item sum, if still off
-  discrepancy: string | null;
+  // ran out of time before reconciling
+  timedOut: boolean;
   stats: { inputTokens: number; outputTokens: number; model: string };
 }
 
@@ -94,27 +111,56 @@ export function parse(input: unknown): Parsed {
   };
 }
 
-export function check(p: Parsed): { ok: boolean; canCheck: boolean; off: number; feedback: string } {
+interface Checked {
+  check: SubtotalCheck;
+  // the subtotal the app should keep
+  subtotal: number | null;
+  off: number;
+  feedback: string;
+}
+
+const RANK: Record<SubtotalCheck, number> = {
+  "matches-phone": 0, "matches-claude": 1, "readings-disagree": 2, off: 3, none: 4,
+};
+
+export function check(p: Parsed, ocrSubtotal: number | null): Checked {
   const sum = p.items.reduce((s, it) => s + it.cents, 0);
-  if (p.subtotal !== null) {
-    const off = p.subtotal - sum;
+  const claude = p.subtotal;
+
+  if (ocrSubtotal !== null && sum === ocrSubtotal) {
+    return { check: "matches-phone", subtotal: ocrSubtotal, off: 0, feedback: "" };
+  }
+  if (claude !== null && sum === claude) {
+    if (ocrSubtotal === null) return { check: "matches-claude", subtotal: claude, off: 0, feedback: "" };
     return {
-      ok: off === 0,
-      canCheck: true,
-      off,
-      feedback: `Your items add up to $${dollars(sum)}, but the printed subtotal is $${dollars(p.subtotal)} (off by $${dollars(Math.abs(off))}). Look at the receipt again for a missed line, a misread digit, or a price matched to the wrong item, then submit the corrected receipt.`,
+      check: "readings-disagree",
+      // keep the phone's reading so the app keeps warning until someone checks
+      subtotal: ocrSubtotal,
+      off: ocrSubtotal - sum,
+      feedback: `Your items add up to your subtotal of $${dollars(claude)}, but the phone read the printed subtotal as $${dollars(ocrSubtotal)}. One of the readings is wrong. Look at the subtotal line and every price again, then submit the corrected receipt.`,
+    };
+  }
+  const target = claude ?? ocrSubtotal;
+  if (target !== null) {
+    const other = claude !== null && ocrSubtotal !== null && claude !== ocrSubtotal ? ` (the phone read $${dollars(ocrSubtotal)})` : "";
+    return {
+      check: "off",
+      subtotal: target,
+      off: target - sum,
+      feedback: `Your items add up to $${dollars(sum)}, but the printed subtotal is $${dollars(target)}${other}, off by $${dollars(Math.abs(target - sum))}. Look at the receipt again for a missed line, a misread digit, or a price matched to the wrong item, then submit the corrected receipt.`,
     };
   }
   if (p.tax !== null && p.total !== null) {
     const off = p.total - p.tax - sum;
+    if (off === 0) return { check: "matches-claude", subtotal: null, off: 0, feedback: "" };
     return {
-      ok: off === 0,
-      canCheck: true,
+      check: "off",
+      subtotal: null,
       off,
-      feedback: `Your items plus tax come to $${dollars(sum + p.tax)}, but the printed total is $${dollars(p.total)} (off by $${dollars(Math.abs(off))}). Look again and submit the corrected receipt.`,
+      feedback: `Your items plus tax come to $${dollars(sum + p.tax)}, but the printed total is $${dollars(p.total)}, off by $${dollars(Math.abs(off))}. Look again and submit the corrected receipt.`,
     };
   }
-  return { ok: false, canCheck: false, off: 0, feedback: "" };
+  return { check: "none", subtotal: null, off: 0, feedback: "" };
 }
 
 // if the items don't match the subtotal, tell Claude how far off it is and let it look again
@@ -122,7 +168,9 @@ export async function rescanReceipt(
   request: RescanRequest,
   client: Pick<Anthropic, "messages"> = createClient(),
   model: string = process.env.RESCAN_MODEL || DEFAULT_RESCAN_MODEL,
+  deadline: Deadline = new Deadline(),
 ): Promise<RescanResponse> {
+  const ocrSubtotal = request.ocrSubtotal ? toCents(request.ocrSubtotal) : null;
   const messages: Anthropic.MessageParam[] = [
     {
       role: "user",
@@ -134,20 +182,31 @@ export async function rescanReceipt(
   ];
 
   const stats = { inputTokens: 0, outputTokens: 0, model };
-  let best: Parsed | null = null;
-  let bestOff = Infinity;
-  let verified = false;
+  let best: { reading: Parsed; result: Checked } | null = null;
   let attempts = 0;
+  let timedOut = false;
 
   while (attempts < MAX_ATTEMPTS) {
+    // a reading takes a while; don't start one that can't finish
+    if (deadline.remaining() < 8_000) {
+      timedOut = true;
+      break;
+    }
     attempts++;
-    const response = await client.messages.create({
-      model,
-      max_tokens: 4096,
-      tools: [receiptTool],
-      tool_choice: { type: "tool", name: "submit_receipt" },
-      messages,
-    });
+    let response: Anthropic.Message;
+    try {
+      response = await client.messages.create(
+        { model, max_tokens: 4096, tools: [receiptTool], tool_choice: { type: "tool", name: "submit_receipt" }, messages },
+        deadline.callOptions(),
+      );
+    } catch (error) {
+      // out of time: return the best reading so far, if there is one
+      if (isDeadlineError(error) && best) {
+        timedOut = true;
+        break;
+      }
+      throw error;
+    }
     stats.inputTokens += response.usage?.input_tokens ?? 0;
     stats.outputTokens += response.usage?.output_tokens ?? 0;
 
@@ -156,17 +215,13 @@ export async function rescanReceipt(
     if (!call || response.stop_reason === "max_tokens") break;
 
     const reading = parse(call.input);
-    const result = check(reading);
-    // keep the closest attempt
-    if (best === null || Math.abs(result.off) < bestOff) {
-      best = reading;
-      bestOff = Math.abs(result.off);
+    const result = check(reading, ocrSubtotal);
+    // keep the best attempt: better check first, then closest
+    if (!best || RANK[result.check] < RANK[best.result.check]
+        || (RANK[result.check] === RANK[best.result.check] && Math.abs(result.off) < Math.abs(best.result.off))) {
+      best = { reading, result };
     }
-    if (result.ok) {
-      verified = true;
-      break;
-    }
-    if (!result.canCheck) break; // no printed totals to check
+    if (result.check === "matches-phone" || result.check === "matches-claude" || result.check === "none") break;
 
     messages.push({ role: "assistant", content: response.content });
     messages.push({
@@ -176,16 +231,20 @@ export async function rescanReceipt(
   }
 
   if (!best) throw new Error("Claude didn't return a receipt.");
-  const final = check(best);
+  const { reading, result } = best;
+  const reconciled = result.check === "matches-phone" || result.check === "matches-claude";
   const orNull = (c: number | null) => (c === null ? null : dollars(c));
   return {
-    items: best.items.map((it) => ({ name: it.name, price: dollars(it.cents) })),
-    subtotal: orNull(best.subtotal),
-    tax: orNull(best.tax),
-    total: orNull(best.total),
-    verified,
+    items: reading.items.map((it) => ({ name: it.name, price: dollars(it.cents) })),
+    subtotal: orNull(result.subtotal ?? reading.subtotal),
+    tax: orNull(reading.tax),
+    total: orNull(reading.total),
+    reconciled,
+    check: result.check,
+    claudeSubtotal: orNull(reading.subtotal),
+    discrepancy: reconciled || result.check === "none" ? null : dollars(result.off),
     attempts,
-    discrepancy: final.canCheck && !verified ? dollars(final.off) : null,
+    timedOut,
     stats,
   };
 }

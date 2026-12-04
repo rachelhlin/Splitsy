@@ -1,12 +1,11 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { type Split, type WireBill, computeSplit, fromWire, toWire } from "./bill.js";
-import { safeReply } from "./reply.js";
+import { Deadline, isDeadlineError } from "./deadline.js";
+import { stripAmounts } from "./reply.js";
 import { BillSession, ToolError, tools } from "./tools.js";
 
 export const DEFAULT_MODEL = "claude-haiku-5-5";
 const MAX_STEPS = 10;
-// vercel kills the function at 60s
-const DEADLINE_MS = 40_000;
 
 export interface ChatTurn {
   role: "user" | "assistant";
@@ -30,7 +29,7 @@ export interface AgentResponse {
   // from code, not the model
   split: Split;
   // for evals, the app ignores it
-  stats: { steps: number; inputTokens: number; outputTokens: number; model: string; replyReplaced: boolean };
+  stats: { steps: number; inputTokens: number; outputTokens: number; model: string; amountsRemoved: boolean; timedOut: boolean };
 }
 
 export const SYSTEM_PROMPT = `You are the bill-splitting assistant inside Splitsy, an iPhone app. The user describes who had what, and you update the bill with your tools.
@@ -56,9 +55,8 @@ export async function runAgent(
   request: AgentRequest,
   client: Pick<Anthropic, "messages"> = createClient(),
   model: string = process.env.AGENT_MODEL || DEFAULT_MODEL,
-  now: () => number = Date.now,
+  deadline: Deadline = new Deadline(),
 ): Promise<AgentResponse> {
-  const started = now();
   const session = new BillSession(fromWire(request.bill));
 
   const who = request.userName
@@ -74,15 +72,26 @@ export async function runAgent(
   ];
 
   let reply = "";
-  const stats = { steps: 0, inputTokens: 0, outputTokens: 0, model, replyReplaced: false };
-  for (let step = 0; step < MAX_STEPS && now() - started < DEADLINE_MS; step++) {
-    const response = await client.messages.create({
-      model,
-      max_tokens: 1024,
-      system: SYSTEM_PROMPT,
-      tools,
-      messages,
-    });
+  const stats = { steps: 0, inputTokens: 0, outputTokens: 0, model, amountsRemoved: false, timedOut: false };
+  for (let step = 0; step < MAX_STEPS; step++) {
+    if (deadline.remaining() < 5_000) {
+      stats.timedOut = true;
+      break;
+    }
+    let response: Anthropic.Message;
+    try {
+      response = await client.messages.create(
+        { model, max_tokens: 1024, system: SYSTEM_PROMPT, tools, messages },
+        deadline.callOptions(),
+      );
+    } catch (error) {
+      // out of time after some progress: keep the changes made so far
+      if (isDeadlineError(error) && stats.steps > 0) {
+        stats.timedOut = true;
+        break;
+      }
+      throw error;
+    }
     stats.steps++;
     stats.inputTokens += response.usage?.input_tokens ?? 0;
     stats.outputTokens += response.usage?.output_tokens ?? 0;
@@ -114,8 +123,8 @@ export async function runAgent(
     messages.push({ role: "user", content: results });
   }
 
-  const checked = safeReply(reply || "I updated what I could but couldn't finish. Check the assignments below.", session.bill);
-  stats.replyReplaced = checked.replaced;
+  const checked = stripAmounts(reply || "I updated what I could but couldn't finish. Check the assignments below.");
+  stats.amountsRemoved = checked.removed;
 
   return {
     bill: toWire(session.bill),
