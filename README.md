@@ -69,20 +69,22 @@ typos, follow-up corrections, new people, tip exclusions, discounts, and ambiguo
 agent should ask. A case passes only if every item, person, tip and tax amount is exactly right and
 the reply quotes no wrong amounts.
 
-Recorded results on the original 24 cases (November 2026):
+Recorded results (November and December 2026):
 
 | Model and prompt | Cases passed | Items right | Amounts in reply right | Avg time per split | Claude calls | Tokens in / out |
 |---|---|---|---|---|---|---|
 | Claude Haiku, original prompt | 23/24 (96%) | 126/128 (98%) | 100% | 2.6 s | 2.7 | 6,049 / 378 |
 | Claude Sonnet, original prompt | 24/24 (100%) | 128/128 (100%) | 100% | 4.0 s | 3.1 | 6,773 / 292 |
 | Claude Haiku, + identical-items rule | 24/24 (100%) | 128/128 (100%) | 100% | 2.5 s | 2.8 | 6,404 / 371 |
+| Claude Haiku, current version (26 cases) | 26/26 (100%) | 138/138 (100%) | 100% | 2.5 s | 2.6 | 6,228 / 389 |
 
 Haiku's one miss: given two identical IPAs and "I had an IPA", it left both unassigned instead of
 picking one. A rule that identical items are interchangeable fixed it, and Haiku now matches Sonnet's
 accuracy at about 38% lower latency, so it's the default.
 
-Since those runs, the reply format changed (totals now come from the app, not Claude) and two cases
-were added, so the numbers need re-running on the current version: `npm run eval` in `server/`.
+The first three rows are on the original 24 cases. The last is after totals moved out of Claude's
+reply and into the app, with two cases added for discounts and tip exclusions. Run it yourself with
+`npm run eval` in `server/`.
 
 The OCR pipeline has its own benchmark on 24 synthetic receipts; see [Benchmarks](Benchmarks/README.md).
 
