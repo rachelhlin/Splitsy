@@ -18,12 +18,15 @@ struct LineItem: Identifiable, Hashable {
     var name: String
     var price: Decimal
     var assignees: Set<UUID>
+    // e.g. no tip on drinks
+    var excludedFromTip: Bool
 
-    init(id: UUID = UUID(), name: String, price: Decimal, assignees: Set<UUID> = []) {
+    init(id: UUID = UUID(), name: String, price: Decimal, assignees: Set<UUID> = [], excludedFromTip: Bool = false) {
         self.id = id
         self.name = name
         self.price = price
         self.assignees = assignees
+        self.excludedFromTip = excludedFromTip
     }
 }
 
@@ -60,18 +63,25 @@ final class Bill {
     // keeps colors unique after someone's removed
     var nextColorIndex = 0
 
+    // matches the server's limit
+    static let maxNameLength = 40
+
     // MARK: Totals
 
     var subtotal: Decimal { items.reduce(0) { $0 + $1.price } }
 
-    // tip is on the pre-tax subtotal
-    var tip: Decimal {
-        usesCustomTip ? customTip : (subtotal * tipPercent / 100).roundedToCents()
+    // pre-tax, minus anything left out of the tip
+    var tippableSubtotal: Decimal {
+        items.reduce(0) { $0 + ($1.excludedFromTip ? 0 : $1.price) }
     }
+
+    var tip: Decimal { .fromCents(SplitMath.tipCents(splitInput())) }
 
     var grandTotal: Decimal { subtotal + tax + tip }
 
     var unassignedItems: [LineItem] { items.filter { $0.assignees.isEmpty } }
+
+    var itemsLeftOutOfTip: [LineItem] { items.filter(\.excludedFromTip) }
 
     // nil if it matches or there's no printed subtotal
     var scanMismatch: Decimal? {
@@ -90,7 +100,7 @@ final class Bill {
     }
 
     func addPerson(named name: String) {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxNameLength))
         guard !trimmed.isEmpty else { return }
         people.append(Person(name: trimmed, colorIndex: nextColorIndex))
         nextColorIndex += 1
@@ -110,6 +120,11 @@ final class Bill {
         } else {
             items[i].assignees.insert(person.id)
         }
+    }
+
+    func toggleTip(on item: LineItem) {
+        guard let i = items.firstIndex(where: { $0.id == item.id }) else { return }
+        items[i].excludedFromTip.toggle()
     }
 
     func toggleEveryone(on item: LineItem) {
@@ -132,39 +147,47 @@ final class Bill {
 
     // MARK: Splitting
 
-    // shared items split evenly, tax + tip proportional to each person's subtotal
+    // math is in SplitMath, this just converts to/from cents
+    func splitInput() -> SplitInput {
+        let index = Dictionary(uniqueKeysWithValues: people.enumerated().map { ($1.id, $0) })
+        return SplitInput(
+            items: items.map { item in
+                SplitItem(
+                    cents: item.price.cents,
+                    people: item.assignees.compactMap { index[$0] },
+                    excludedFromTip: item.excludedFromTip
+                )
+            },
+            peopleCount: people.count,
+            taxCents: tax.cents,
+            // basis points = percent * 100
+            tipBasisPoints: tipPercent.cents,
+            customTipCents: usesCustomTip ? customTip.cents : nil
+        )
+    }
+
+    func split() -> SplitResult { SplitMath.compute(splitInput()) }
+
+    // unassigned items plus their tax and tip
+    var unassignedTotal: Decimal { .fromCents(split().unassigned.total) }
+
     func shares() -> [PersonShare] {
-        var subtotals: [UUID: Decimal] = [:]
-        var lines: [UUID: [PersonShare.Line]] = [:]
-
-        for item in items where !item.assignees.isEmpty {
-            let count = item.assignees.count
-            let part = item.price / Decimal(count)
-            let label = count > 1 ? "\(item.name) (1/\(count))" : item.name
-            for personID in item.assignees {
-                subtotals[personID, default: 0] += part
-                lines[personID, default: []].append(.init(name: label, amount: part.roundedToCents()))
-            }
-        }
-
-        let billSubtotal = subtotal
-        let tipAmount = tip
-        let exact: [(sub: Decimal, tax: Decimal, tip: Decimal)] = people.map { person in
-            let sub = subtotals[person.id] ?? 0
-            guard billSubtotal != 0 else { return (sub, 0, 0) }
-            let ratio = sub / billSubtotal
-            return (sub, tax * ratio, tipAmount * ratio)
-        }
-        let totals = Decimal.allocateCents(exact.map { $0.sub + $0.tax + $0.tip })
-
+        let result = split()
         return people.indices.map { i in
-            PersonShare(
+            let r = result.people[i]
+            let lines = r.items.map { pair -> PersonShare.Line in
+                let item = items[pair[0]]
+                let count = item.assignees.count
+                let label = count > 1 ? "\(item.name) (1/\(count))" : item.name
+                return .init(name: label, amount: .fromCents(pair[1]))
+            }
+            return PersonShare(
                 person: people[i],
-                lines: lines[people[i].id] ?? [],
-                subtotal: exact[i].sub.roundedToCents(),
-                tax: exact[i].tax.roundedToCents(),
-                tip: exact[i].tip.roundedToCents(),
-                total: totals[i]
+                lines: lines,
+                subtotal: .fromCents(r.subtotal),
+                tax: .fromCents(r.tax),
+                tip: .fromCents(r.tip),
+                total: .fromCents(r.total)
             )
         }
     }
@@ -173,9 +196,6 @@ final class Bill {
 // MARK: - Money helpers
 
 extension Decimal {
-    // a 0.01 literal goes through Double and isn't exact
-    static let cent = Decimal(sign: .plus, exponent: -2, significand: 1)
-
     func roundedToCents(_ mode: NSDecimalNumber.RoundingMode = .plain) -> Decimal {
         var value = self
         var result = Decimal()
@@ -183,21 +203,15 @@ extension Decimal {
         return result
     }
 
-    // largest remainder rounding, so everyone's totals add up to the bill exactly
-    static func allocateCents(_ amounts: [Decimal]) -> [Decimal] {
-        guard !amounts.isEmpty else { return [] }
-        let target = amounts.reduce(0, +).roundedToCents()
-        var result = amounts.map { $0.roundedToCents(.down) }
-        var leftover = target - result.reduce(0, +)
-        let order = amounts.indices.sorted {
-            (amounts[$0] - result[$0]) > (amounts[$1] - result[$1])
-        }
-        var k = 0
-        while leftover >= cent {
-            result[order[k % order.count]] += cent
-            leftover -= cent
-            k += 1
-        }
-        return result
+    // half away from zero, same as the server
+    var cents: Int {
+        var value = self * 100
+        var result = Decimal()
+        NSDecimalRound(&result, &value, 0, .plain)
+        return NSDecimalNumber(decimal: result).intValue
+    }
+
+    static func fromCents(_ cents: Int) -> Decimal {
+        Decimal(cents) / 100
     }
 }

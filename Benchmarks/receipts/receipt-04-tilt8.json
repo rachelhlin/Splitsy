@@ -1,0 +1,32 @@
+{
+  "items": [
+    {
+      "name": "CAESAR SALAD",
+      "price": "11.00"
+    },
+    {
+      "name": "PAD THAI",
+      "price": "31.90"
+    },
+    {
+      "name": "GARLIC BREAD",
+      "price": "6.00"
+    },
+    {
+      "name": "CASHEW CHICKEN",
+      "price": "16.25"
+    },
+    {
+      "name": "TIRAMISU",
+      "price": "18.50"
+    },
+    {
+      "name": "ESPRESSO",
+      "price": "6.50"
+    }
+  ],
+  "subtotal": "90.15",
+  "tax": "7.89",
+  "total": "98.04",
+  "tiltDegrees": -8
+}

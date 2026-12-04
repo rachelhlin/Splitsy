@@ -1,0 +1,36 @@
+{
+  "items": [
+    {
+      "name": "PAD THAI",
+      "price": "15.95"
+    },
+    {
+      "name": "ESPRESSO",
+      "price": "3.25"
+    },
+    {
+      "name": "ICED TEA",
+      "price": "3.50"
+    },
+    {
+      "name": "SPARKLING WATER",
+      "price": "8.00"
+    },
+    {
+      "name": "CAESAR SALAD",
+      "price": "11.00"
+    },
+    {
+      "name": "TIPSY SHRIMP",
+      "price": "17.75"
+    },
+    {
+      "name": "SURCHARGE (4.00%)",
+      "price": "2.38"
+    }
+  ],
+  "subtotal": "61.83",
+  "tax": "5.41",
+  "total": "67.24",
+  "tiltDegrees": 4
+}

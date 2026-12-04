@@ -76,3 +76,45 @@ test("with no printed totals there's nothing to check, so it doesn't retry", asy
   assert.equal(result.verified, false);
   assert.equal(result.attempts, 1);
 });
+
+test("an unverified result reports the remaining difference and keeps the closest reading", async () => {
+  const { client } = fakeClient([
+    { items: [{ name: "Belini", price: 9 }], subtotal: 84.24, tax: null, total: null }, // off by 75.24
+    { items: [{ name: "Belini", price: 9 }, { name: "Pancakes", price: 34 }, { name: "Steak", price: 26 }], subtotal: 84.24, tax: null, total: null }, // off by 15.24
+    { items: [{ name: "Belini", price: 9 }, { name: "Pancakes", price: 34 }], subtotal: 84.24, tax: null, total: null }, // off by 41.24
+  ]);
+  const result = await rescanReceipt(request, client, "test-model");
+  assert.equal(result.verified, false);
+  assert.equal(result.items.length, 3);
+  assert.equal(result.discrepancy, "15.24");
+});
+
+test("malformed tool input is dropped instead of crashing", async () => {
+  const { client } = fakeClient([
+    { items: "Belini 9.00", subtotal: "84.24" },
+  ]);
+  const result = await rescanReceipt(request, client, "test-model");
+  assert.deepEqual(result.items, []);
+  assert.equal(result.subtotal, null);
+
+  const { client: messy } = fakeClient([
+    { items: [null, { name: 5, price: 3 }, { name: "Tea", price: "4" }, { name: "Cake", price: 6.5 }, { name: "Huge", price: 1e9 }], subtotal: 6.5, tax: null, total: null },
+  ]);
+  const cleaned = await rescanReceipt(request, messy, "test-model");
+  assert.deepEqual(cleaned.items, [{ name: "Cake", price: "6.50" }]);
+  assert.equal(cleaned.verified, true);
+});
+
+test("a response cut off at max_tokens isn't trusted", async () => {
+  const client = {
+    messages: {
+      create: async () =>
+        ({
+          stop_reason: "max_tokens",
+          content: [{ type: "tool_use", id: "t1", name: "submit_receipt", input: { items: [{ name: "Half", price: 1 }] } }],
+          usage: { input_tokens: 1, output_tokens: 1 },
+        }) as unknown as Anthropic.Message,
+    },
+  } as unknown as Pick<Anthropic, "messages">;
+  await assert.rejects(rescanReceipt(request, client, "test-model"), /didn't return a receipt/);
+});

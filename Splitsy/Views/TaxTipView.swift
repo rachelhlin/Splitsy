@@ -4,6 +4,11 @@ struct TaxTipView: View {
     @Environment(Bill.self) private var bill
     private let presets: [Decimal] = [15, 18, 20, 25]
 
+    // the assistant can set e.g. 22%
+    private var tipOptions: [Decimal] {
+        presets.contains(bill.tipPercent) ? presets : (presets + [bill.tipPercent]).sorted()
+    }
+
     var body: some View {
         @Bindable var bill = bill
 
@@ -20,7 +25,7 @@ struct TaxTipView: View {
                 }
             }
 
-            Section("Tip") {
+            Section {
                 Toggle("Custom amount", isOn: $bill.usesCustomTip)
                 if bill.usesCustomTip {
                     LabeledContent("Tip") {
@@ -28,14 +33,33 @@ struct TaxTipView: View {
                     }
                 } else {
                     Picker("Tip", selection: $bill.tipPercent) {
-                        ForEach(presets, id: \.self) { percent in
+                        ForEach(tipOptions, id: \.self) { percent in
                             Text("\(percent.formatted())%").tag(percent)
                         }
                     }
                     .pickerStyle(.segmented)
-                    LabeledContent("Tip on \(bill.subtotal.formatted(.usd))") {
+                    LabeledContent("Tip on \(bill.tippableSubtotal.formatted(.usd))") {
                         Text(bill.tip, format: .usd).monospacedDigit()
                     }
+                }
+
+                DisclosureGroup("Tip applies to \(bill.items.count - bill.itemsLeftOutOfTip.count) of \(bill.items.count) items") {
+                    ForEach(bill.items) { item in
+                        Toggle(isOn: Binding(
+                            get: { !item.excludedFromTip },
+                            set: { _ in bill.toggleTip(on: item) }
+                        )) {
+                            LabeledContent(item.name.isEmpty ? "Item" : item.name) {
+                                Text(item.price, format: .usd).monospacedDigit()
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text("Tip")
+            } footer: {
+                if !bill.itemsLeftOutOfTip.isEmpty {
+                    Text("Nobody pays tip on items that are switched off.")
                 }
             }
 
@@ -51,6 +75,7 @@ struct TaxTipView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
+        .keyboardDoneButton()
         .navigationTitle("Tax & tip")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

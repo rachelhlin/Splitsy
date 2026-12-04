@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 extension Person {
     static let palette: [Color] = [.blue, .orange, .green, .pink, .purple, .teal, .red, .indigo]
@@ -36,5 +37,22 @@ struct PersonChip: View {
                 .foregroundStyle(selected ? Color.white : color)
         }
         .buttonStyle(.plain)
+        // VoiceOver can't see the fill color
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+extension View {
+    // decimal pad has no return key
+    func keyboardDoneButton() -> some View {
+        toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+            }
+        }
     }
 }

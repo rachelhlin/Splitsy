@@ -1,9 +1,13 @@
+import { computeSplitCents, type SplitResult, tipCents as splitTipCents } from "./split.js";
+
 // wire format from the app (money as strings to avoid float issues)
 export interface WireItem {
   id: string;
   name: string;
   price: string;
   assignees: string[];
+  // optional for older app builds
+  excludedFromTip?: boolean;
 }
 
 export interface WirePerson {
@@ -26,6 +30,7 @@ export interface Item {
   name: string;
   priceCents: number;
   assignees: string[];
+  excludedFromTip: boolean;
 }
 
 export interface Bill {
@@ -37,13 +42,30 @@ export interface Bill {
   customTipCents: number;
 }
 
+const MONEY = /^(-)?(\d{1,9})(?:\.(\d{1,2}))?$/;
+
+// strings parse exactly, numbers (from Claude) round half away from zero
 export function toCents(value: string | number): number {
-  const n = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(n)) throw new Error(`"${value}" is not a dollar amount`);
-  return Math.round(n * 100);
+  if (typeof value === "string") {
+    const m = MONEY.exec(value.trim());
+    if (!m) throw new Error(`"${value}" is not a dollar amount`);
+    const cents = Number(m[2]) * 100 + Number((m[3] ?? "").padEnd(2, "0"));
+    return m[1] ? -cents : cents;
+  }
+  if (!Number.isFinite(value)) throw new Error(`"${value}" is not a dollar amount`);
+  // toFixed because 1.005 * 100 = 100.49999...
+  const scaled = Number((Math.abs(value) * 100).toFixed(6));
+  return Math.sign(value) * Math.round(scaled);
 }
 
-export const dollars = (cents: number): string => (cents / 100).toFixed(2);
+export const dollars = (cents: number): string => {
+  const sign = cents < 0 ? "-" : "";
+  const abs = Math.abs(cents);
+  return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
+};
+
+// 18 -> 1800, 17.5 -> 1750
+export const basisPoints = (percent: number): number => Math.round(Number((percent * 100).toFixed(6)));
 
 export function fromWire(wire: WireBill): Bill {
   return {
@@ -52,12 +74,13 @@ export function fromWire(wire: WireBill): Bill {
       name: it.name,
       priceCents: toCents(it.price),
       assignees: [...it.assignees],
+      excludedFromTip: it.excludedFromTip === true,
     })),
     people: wire.people.map((p) => ({ ...p })),
     taxCents: toCents(wire.tax),
     tipPercent: Number(wire.tipPercent) || 0,
     usesCustomTip: wire.usesCustomTip,
-    customTipCents: toCents(wire.customTip || 0),
+    customTipCents: toCents(wire.customTip || "0"),
   };
 }
 
@@ -68,6 +91,7 @@ export function toWire(bill: Bill): WireBill {
       name: it.name,
       price: dollars(it.priceCents),
       assignees: [...it.assignees],
+      excludedFromTip: it.excludedFromTip,
     })),
     people: bill.people.map((p) => ({ ...p })),
     tax: dollars(bill.taxCents),
@@ -80,12 +104,27 @@ export function toWire(bill: Bill): WireBill {
 export const subtotalCents = (bill: Bill): number =>
   bill.items.reduce((sum, it) => sum + it.priceCents, 0);
 
-// pre-tax, same as the app
-export function tipCents(bill: Bill): number {
-  return bill.usesCustomTip
-    ? bill.customTipCents
-    : Math.round((subtotalCents(bill) * bill.tipPercent) / 100);
+export const tippableCents = (bill: Bill): number =>
+  bill.items.reduce((sum, it) => sum + (it.excludedFromTip ? 0 : it.priceCents), 0);
+
+function splitInput(bill: Bill) {
+  const index = new Map(bill.people.map((p, i) => [p.id, i]));
+  return {
+    items: bill.items.map((it) => ({
+      cents: it.priceCents,
+      people: it.assignees.map((id) => index.get(id) ?? -1),
+      excludedFromTip: it.excludedFromTip,
+    })),
+    peopleCount: bill.people.length,
+    taxCents: bill.taxCents,
+    tipBasisPoints: basisPoints(bill.tipPercent),
+    customTipCents: bill.usesCustomTip ? bill.customTipCents : null,
+  };
 }
+
+export const tipCents = (bill: Bill): number => splitTipCents(splitInput(bill));
+
+export const splitCents = (bill: Bill): SplitResult => computeSplitCents(splitInput(bill));
 
 export interface PersonSplit {
   name: string;
@@ -99,57 +138,35 @@ export interface PersonSplit {
 export interface Split {
   people: PersonSplit[];
   unassignedItems: string[];
+  itemsLeftOutOfTip: string[];
+  tax: string;
+  tip: string;
   billTotal: string;
 }
 
-// same math as Bill.shares() in the app
+// used by get_split and the evals
 export function computeSplit(bill: Bill): Split {
-  const subtotal = subtotalCents(bill);
-  const tip = tipCents(bill);
-  const subs = new Map<string, number>();
-  const itemNames = new Map<string, string[]>();
-
-  for (const item of bill.items) {
-    const n = item.assignees.length;
-    if (n === 0) continue;
-    for (const personId of item.assignees) {
-      subs.set(personId, (subs.get(personId) ?? 0) + item.priceCents / n);
-      const label = n > 1 ? `${item.name} (1/${n})` : item.name;
-      itemNames.set(personId, [...(itemNames.get(personId) ?? []), label]);
-    }
-  }
-
-  const exact = bill.people.map((p) => {
-    const sub = subs.get(p.id) ?? 0;
-    const ratio = subtotal === 0 ? 0 : sub / subtotal;
-    return { sub, tax: bill.taxCents * ratio, tip: tip * ratio };
-  });
-  const totals = allocateCents(exact.map((e) => e.sub + e.tax + e.tip));
-
+  const result = splitCents(bill);
   return {
-    people: bill.people.map((p, i) => ({
-      name: p.name,
-      items: itemNames.get(p.id) ?? [],
-      subtotal: dollars(Math.round(exact[i].sub)),
-      tax: dollars(Math.round(exact[i].tax)),
-      tip: dollars(Math.round(exact[i].tip)),
-      total: dollars(totals[i]),
-    })),
+    people: bill.people.map((p, i) => {
+      const r = result.people[i];
+      return {
+        name: p.name,
+        items: r.items.map(([itemIndex]) => {
+          const item = bill.items[itemIndex];
+          const n = new Set(item.assignees).size;
+          return n > 1 ? `${item.name} (1/${n})` : item.name;
+        }),
+        subtotal: dollars(r.subtotal),
+        tax: dollars(r.tax),
+        tip: dollars(r.tip),
+        total: dollars(r.total),
+      };
+    }),
     unassignedItems: bill.items.filter((it) => it.assignees.length === 0).map((it) => it.name),
-    billTotal: dollars(subtotal + bill.taxCents + tip),
+    itemsLeftOutOfTip: bill.items.filter((it) => it.excludedFromTip).map((it) => it.name),
+    tax: dollars(bill.taxCents),
+    tip: dollars(result.tip),
+    billTotal: dollars(result.total),
   };
-}
-
-// largest remainder: leftover pennies go to whoever got rounded down the most
-export function allocateCents(amounts: number[]): number[] {
-  const target = Math.round(amounts.reduce((a, b) => a + b, 0));
-  const result = amounts.map((a) => Math.floor(a + 1e-9));
-  let leftover = target - result.reduce((a, b) => a + b, 0);
-  const order = amounts
-    .map((a, i) => ({ i, remainder: a - result[i] }))
-    .sort((x, y) => y.remainder - x.remainder);
-  for (let k = 0; leftover > 0 && order.length > 0; k++, leftover--) {
-    result[order[k % order.length].i] += 1;
-  }
-  return result;
 }

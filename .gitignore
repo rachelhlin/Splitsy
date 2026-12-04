@@ -3,4 +3,7 @@ xcuserdata/
 DerivedData/
 .DS_Store
 build/
+.build/
+.swiftpm/
+Benchmarks/results/
 Splitsy/Agent/AgentConfig.swift

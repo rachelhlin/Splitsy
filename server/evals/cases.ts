@@ -93,6 +93,18 @@ const coffee = (opts: BillOptions = {}) =>
     { tax: "1.80", ...opts },
   );
 
+const diner = (opts: BillOptions = {}) =>
+  bill(
+    [
+      ["Cheeseburger", "15.00"], // A1
+      ["Fish Tacos", "17.00"],   // A2
+      ["Draft Beer", "7.00"],    // A3
+      ["Draft Beer", "7.00"],    // A4
+      ["Happy Hour Disc", "-4.00"], // A5
+    ],
+    { people: ["Rachel", "Sam"], tax: "3.36", ...opts },
+  );
+
 const R = "Rachel", S = "Sam", J = "Jordan", P = "Priya";
 const AL = "Alex", B = "Ben", C = "Chloe";
 
@@ -318,6 +330,30 @@ export const cases: EvalCase[] = [
     message: "Everyone had some mango sticky rice, Chloe ordered both teas for herself, Alex and Ben split the pad thai and curry, spring rolls are mine",
     expect: {
       items: { A1: [AL, B], A2: [AL, B], A3: [R], A4: [C], A5: [C], A6: [R, AL, B, C] },
+    },
+  },
+
+  // diner, with a discount line
+  {
+    id: "diner-discount-shared",
+    tests: "a negative discount line split like any other item",
+    bill: diner(),
+    userName: R,
+    message: "I had the burger, Sam had the tacos, we each had a beer, split the discount",
+    expect: {
+      items: { A1: [R], A2: [S], A3: [R], A4: [S], A5: [R, S] },
+      sameItems: [["A3", "A4"]],
+    },
+  },
+  {
+    id: "diner-no-tip-on-beer",
+    tests: "excluded items change who pays the tip, not just the amount",
+    bill: diner(),
+    userName: R,
+    message: "Sam only had the two beers, I had the food and the discount, 20% tip but not on the beers",
+    expect: {
+      items: { A1: [R], A2: [R], A3: [S], A4: [S], A5: [R] },
+      tip: { percent: 20, exclude: ["A3", "A4"] },
     },
   },
 

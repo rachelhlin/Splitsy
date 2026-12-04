@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type Anthropic from "@anthropic-ai/sdk";
-import { allocateCents, computeSplit, fromWire, type WireBill } from "../lib/bill.js";
-import { runAgent } from "../lib/agent.js";
+import { computeSplit, fromWire, tipCents, type WireBill } from "../lib/bill.js";
+import { cleanHistory, runAgent } from "../lib/agent.js";
 import { BillSession, ToolError } from "../lib/tools.js";
 
 const morningGlory = (): WireBill => ({
@@ -25,7 +25,6 @@ const morningGlory = (): WireBill => ({
 });
 
 test("pennies always add up to the bill", () => {
-  assert.deepEqual(allocateCents([1000 / 3, 1000 / 3, 1000 / 3]), [334, 333, 333]);
   const bill = fromWire(morningGlory());
   bill.items.forEach((it) => (it.assignees = ["B1", "B2"]));
   const split = computeSplit(bill);
@@ -36,8 +35,40 @@ test("pennies always add up to the bill", () => {
 test("tip can leave items out, and the server does the math", () => {
   const session = new BillSession(fromWire(morningGlory()));
   session.run("set_tip", { percent: 20, exclude_item_ids: ["i1"] }); // no tip on the drink
-  assert.equal(session.bill.usesCustomTip, true);
-  assert.equal(session.bill.customTipCents, Math.round((8424 - 900) * 0.2)); // $15.05
+  assert.equal(session.bill.usesCustomTip, false);
+  assert.equal(session.bill.tipPercent, 20);
+  assert.deepEqual(session.bill.items.map((it) => it.excludedFromTip), [true, false, false, false, false]);
+  assert.equal(tipCents(session.bill), 1505); // 20% of $75.24
+
+  // leaving exclude_item_ids out keeps the list; [] clears it
+  session.run("set_tip", { percent: 18 });
+  assert.equal(session.bill.items[0].excludedFromTip, true);
+  session.run("set_tip", { percent: 18, exclude_item_ids: [] });
+  assert.equal(session.bill.items[0].excludedFromTip, false);
+});
+
+test("regression: someone who only had an excluded drink pays no tip", () => {
+  const session = new BillSession(fromWire(morningGlory()));
+  session.run("set_assignments", {
+    assignments: [{ item_id: "i1", person_ids: ["p1"] }, ...["i2", "i3", "i4", "i5"].map((id) => ({ item_id: id, person_ids: ["p2"] }))],
+  });
+  session.run("set_tip", { percent: 20, exclude_item_ids: ["i1"] });
+  const [rachel, sam] = computeSplit(session.bill).people;
+  assert.equal(rachel.tip, "0.00"); // was $1.61 before the fix
+  assert.equal(sam.tip, "15.05");
+});
+
+test("malformed tool input is rejected with a message Claude can act on", () => {
+  const session = new BillSession(fromWire(morningGlory()));
+  assert.throws(() => session.run("set_assignments", { assignments: "everything to Rachel" }), /non-empty list/);
+  assert.throws(() => session.run("set_assignments", { assignments: [{ item: "i1" }] }), /item_id/);
+  assert.throws(() => session.run("set_tip", { percent: 20, amount: 5 }), /exactly one/);
+  assert.throws(() => session.run("set_tip", { percent: "twenty" }), /0 to 100/);
+  assert.throws(() => session.run("set_tip", { percent: 150 }), /0 to 100/);
+  assert.throws(() => session.run("set_tax", { amount: -1 }), /0 or more/);
+  assert.throws(() => session.run("add_people", { names: [""] }), /1-40 characters/);
+  assert.throws(() => session.run("add_people", { names: Array.from({ length: 29 }, (_, i) => `P${i}`) }), /at most 30/);
+  assert.throws(() => session.run("delete_bill", {}), /Unknown tool/);
 });
 
 test("bad ids are rejected without changing anything", () => {
@@ -73,11 +104,75 @@ test("agent loop: add a person, assign items, check the split, reply", async () 
       ],
     }),
     toolCall("get_split", {}),
-    { stop_reason: "end_turn", content: [{ type: "text", text: "Rachel $49.80\nSam $25.30\nPriya $25.30", citations: null }] },
+    textReply("Assigned everything and added Priya."),
   ];
 
   const seenToolResults: string[] = [];
-  const fakeClient = {
+  const fakeClient = scripted(script, seenToolResults);
+
+  const result = await runAgent(
+    { bill: morningGlory(), message: "I had the steak and belini...", userName: "Rachel" },
+    fakeClient,
+  );
+
+  assert.equal(script.length, 0);
+  assert.match(seenToolResults[1], /Unknown item id "i99"/); // error got sent back
+  assert.equal(result.bill.people.length, 3);
+  assert.deepEqual(result.bill.items[1].assignees.length, 2); // sam + priya
+  assert.ok(result.actions.includes("Added Priya"));
+  assert.equal(result.reply, "Assigned everything and added Priya.");
+  assert.equal(result.stats.replyReplaced, false);
+
+  // split in the response matches the bill
+  assert.deepEqual(result.split, computeSplit(fromWire(result.bill)));
+  assert.deepEqual(result.split.unassignedItems, []);
+});
+
+test("a reply quoting a wrong amount is replaced, keeping the question", async () => {
+  const bill = morningGlory();
+  bill.items.forEach((it) => (it.assignees = ["B1"]));
+  const script = [textReply("Rachel owes $99.99. Who had the steak?")];
+  const result = await runAgent({ bill, message: "hi", userName: "Rachel" }, scripted(script));
+  assert.equal(result.stats.replyReplaced, true);
+  assert.equal(result.reply, "Done. Everyone's totals are below. Who had the steak?");
+});
+
+test("a reply quoting a real amount is left alone", async () => {
+  const bill = morningGlory();
+  bill.items.forEach((it) => (it.assignees = ["B1"]));
+  const total = computeSplit(fromWire(bill)).people[0].total;
+  const result = await runAgent({ bill, message: "hi" }, scripted([textReply(`All yours, Rachel: $${total}.`)]));
+  assert.equal(result.stats.replyReplaced, false);
+  assert.equal(result.reply, `All yours, Rachel: $${total}.`);
+});
+
+test("the loop stops at the deadline instead of running past Vercel's limit", async () => {
+  let clock = 0;
+  const forever = { messages: { create: async () => { clock += 15_000; return toolCall("get_split", {}) as Anthropic.Message; } } } as unknown as Pick<Anthropic, "messages">;
+  const result = await runAgent({ bill: morningGlory(), message: "hi" }, forever, "test", () => clock);
+  assert.equal(result.stats.steps, 3); // 0s, 15s, 30s start a call; 45s doesn't
+  assert.match(result.reply, /couldn't finish/);
+});
+
+test("an empty or tool-less response ends the loop cleanly", async () => {
+  const result = await runAgent({ bill: morningGlory(), message: "hi" }, scripted([{ stop_reason: "tool_use", content: [] }]));
+  assert.equal(result.stats.steps, 1);
+  assert.match(result.reply, /couldn't finish/);
+});
+
+test("conversation history is cleaned into alternating turns", () => {
+  const turns = cleanHistory([
+    { role: "assistant", text: "orphan" },
+    { role: "user", text: "a" },
+    { role: "user", text: "b" },
+    { role: "assistant", text: "c" },
+    { role: "user", text: "dangling" },
+  ]);
+  assert.deepEqual(turns, [{ role: "user", content: "a\nb" }, { role: "assistant", content: "c" }]);
+});
+
+function scripted(script: Partial<Anthropic.Message>[], seenToolResults: string[] = []) {
+  return {
     messages: {
       create: async (params: Anthropic.MessageCreateParamsNonStreaming) => {
         const last = params.messages[params.messages.length - 1];
@@ -90,22 +185,11 @@ test("agent loop: add a person, assign items, check the split, reply", async () 
       },
     },
   } as unknown as Pick<Anthropic, "messages">;
+}
 
-  const result = await runAgent(
-    { bill: morningGlory(), message: "I had the steak and belini...", userName: "Rachel" },
-    fakeClient,
-  );
-
-  assert.equal(script.length, 0);
-  assert.match(seenToolResults[1], /Unknown item id "i99"/); // error got sent back
-  assert.equal(result.bill.people.length, 3);
-  assert.deepEqual(result.bill.items[1].assignees.length, 2); // sam + priya
-  assert.ok(result.actions.includes("Added Priya"));
-  assert.match(result.reply, /Rachel/);
-
-  const split = computeSplit(fromWire(result.bill));
-  assert.deepEqual(split.unassignedItems, []);
-});
+function textReply(text: string): Partial<Anthropic.Message> {
+  return { stop_reason: "end_turn", content: [{ type: "text", text, citations: null }] };
+}
 
 let callCount = 0;
 function toolCall(name: string, input: object): Partial<Anthropic.Message> {
