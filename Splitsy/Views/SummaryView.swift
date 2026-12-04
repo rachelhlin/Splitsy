@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SummaryView: View {
     @Environment(Bill.self) private var bill
+    @State private var confirmingNewBill = false
 
     var body: some View {
         let shares = bill.shares()
@@ -64,6 +65,22 @@ struct SummaryView: View {
             }
         }
         .navigationTitle("Who owes what")
+        .safeAreaInset(edge: .bottom) {
+            Button {
+                confirmingNewBill = true
+            } label: {
+                Text("Done").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .padding()
+        }
+        .confirmationDialog("Start a new bill?", isPresented: $confirmingNewBill, titleVisibility: .visible) {
+            Button("Start a new bill", role: .destructive) { bill.reset() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This clears the items and people. Share the totals first if you need them.")
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 ShareLink(item: summaryText(shares))

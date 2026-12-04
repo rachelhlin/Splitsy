@@ -50,7 +50,7 @@ struct AssignView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) {
                 if !bill.unassignedItems.isEmpty {
-                    Text("\(bill.unassignedItems.count) item(s) still unassigned")
+                    Text("Assign \(bill.unassignedItems.count) more item(s) to continue")
                         .font(.footnote.weight(.medium))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
@@ -64,6 +64,7 @@ struct AssignView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink("Next") { TaxTipView() }
+                    .disabled(!bill.unassignedItems.isEmpty || agentWorking)
             }
         }
     }

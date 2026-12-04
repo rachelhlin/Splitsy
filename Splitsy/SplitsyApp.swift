@@ -6,10 +6,20 @@ struct SplitsyApp: App {
 
     var body: some Scene {
         WindowGroup {
-            NavigationStack {
-                ItemsView()
-            }
-            .environment(bill)
+            RootView()
+                .environment(bill)
         }
+    }
+}
+
+struct RootView: View {
+    @Environment(Bill.self) private var bill
+
+    var body: some View {
+        // new id on reset rebuilds the stack, so "Done" lands back on the first screen
+        NavigationStack {
+            ItemsView()
+        }
+        .id(bill.sessionID)
     }
 }

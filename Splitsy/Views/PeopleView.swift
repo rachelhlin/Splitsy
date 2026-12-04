@@ -24,6 +24,12 @@ struct PeopleView: View {
                 } footer: {
                     Text("Saved on this iPhone so you're added to every bill.")
                 }
+            } else if !isOnBill(you) {
+                Section {
+                    Button("Add yourself (\(you))", systemImage: "person.badge.plus") {
+                        bill.addPerson(named: you)
+                    }
+                }
             }
 
             Section {
@@ -41,7 +47,7 @@ struct PeopleView: View {
                 Section("Splitting with") {
                     ForEach(bill.people) { person in
                         Label {
-                            Text(person.name == you ? "\(person.name) (you)" : person.name)
+                            Text(isYou(person.name) ? "\(person.name) (you)" : person.name)
                         } icon: {
                             Circle().fill(person.color).frame(width: 14, height: 14)
                         }
@@ -69,11 +75,19 @@ struct PeopleView: View {
         }
     }
 
+    private func isYou(_ name: String) -> Bool {
+        !you.isEmpty && name.caseInsensitiveCompare(you) == .orderedSame
+    }
+
+    private func isOnBill(_ name: String) -> Bool {
+        bill.people.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
     private func addYourself() {
         let name = String(yourName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Bill.maxNameLength))
         guard !name.isEmpty else { return }
         userName = name
-        if !bill.people.contains(where: { $0.name == name }) {
+        if !isOnBill(name) {
             bill.addPerson(named: name)
         }
         yourName = ""
