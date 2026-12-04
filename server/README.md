@@ -5,7 +5,7 @@ Two Vercel functions the iOS app calls. See the [main README](../README.md) for 
 | Endpoint | Body | Returns |
 |---|---|---|
 | `POST /api/agent` | `{ bill, message, history?, userName? }` | `{ bill, reply, actions, split, stats }` |
-| `POST /api/rescan` | `{ image, mediaType, ocrRows? }` | `{ items, subtotal, tax, total, verified, attempts, discrepancy, stats }` |
+| `POST /api/rescan` | `{ image, mediaType, ocrRows?, ocrSubtotal? }` | `{ items, subtotal, tax, total, reconciled, check, claudeSubtotal, discrepancy, attempts, timedOut, stats }` |
 
 Both need the `x-splitsy-secret` header. Errors come back as `{ "error": "..." }` with a status the
 app turns into a message: 400 bad input, 401 wrong secret, 413 too large, 429 rate limited (with
@@ -19,10 +19,43 @@ app turns into a message: 400 bad input, 401 wrong secret, 413 too large, 429 ra
 | `lib/tools.ts` | The tools Claude can call, with input checks |
 | `lib/split.ts` | Cent-exact split engine (same as `Splitsy/Models/SplitMath.swift`) |
 | `lib/bill.ts` | Wire format and money conversion |
-| `lib/reply.ts` | Replaces replies that quote amounts the code didn't calculate |
+| `lib/reply.ts` | Removes sentences with amounts from Claude's reply; the app shows totals itself |
+| `lib/deadline.ts` | One time budget per request, shared by every Claude call and retry |
 | `lib/rescan.ts` | Claude reading a receipt photo, with the subtotal check and retries |
 | `lib/validate.ts` | Request validation and limits |
 | `lib/http.ts`, `lib/errors.ts` | Auth, body limits, rate limiting, error responses |
+
+## Rescan check
+
+`ocrSubtotal` is the subtotal the phone read. `check` says what Claude's items were compared with:
+
+| `check` | Meaning |
+|---|---|
+| `matches-phone` | Items add up to the phone's subtotal (two independent readings agree) |
+| `matches-claude` | No phone subtotal was sent; items add up to the subtotal Claude read |
+| `readings-disagree` | Items add up to Claude's subtotal but not the phone's |
+| `off` | Items don't add up to either; `discrepancy` is how far off |
+| `none` | No subtotal to check against |
+
+`reconciled` is true only for the first two. Reconciled isn't proof the items are right, since
+both readings could be wrong the same way, so the app still shows the receipt for checking.
+
+## Security
+
+The app authenticates to the server with a shared secret (`x-splitsy-secret`). Because that secret
+ships inside the app, anyone who extracts it can call the server, so it's a speed bump rather than real
+authentication. The server limits the damage: it refuses all requests if no secret is configured,
+validates every field and caps request sizes, limits each client to 20 agent and 6 rescan requests a
+minute (per server instance), caps Claude calls per request, and times out slow ones. The real
+spending cap is the monthly limit you set in the Anthropic Console. Replacing the shared secret with
+Apple's App Attest is the next step for a public release.
+
+## Time limits
+
+Each request has a 50 second budget (`lib/deadline.ts`). Every Claude call gets the smaller of
+25 seconds and what's left, retries only if there's time for another full call, and is aborted
+when the budget runs out. If some work was done, the response comes back with `timedOut: true`
+instead of an error.
 
 ## Environment
 
