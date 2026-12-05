@@ -13,6 +13,9 @@ struct AgentBar: View {
     @State private var billBeforeAgent: WireBill?
     // undo puts the conversation back too, so Claude doesn't see turns that no longer apply
     @State private var historyBeforeAgent: [ChatTurn] = []
+    // the bill right after the assistant's change. Undo is only offered while the bill still
+    // looks like this, otherwise it would throw away edits made since.
+    @State private var fingerprintAfterAgent: [AnyHashable]?
     // AssignView disables the chips while this is true
     @Binding var isWorking: Bool
     @State private var errorText: String?
@@ -91,7 +94,7 @@ struct AgentBar: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                if billBeforeAgent != nil {
+                if canUndo {
                     Button("Undo", action: undo).font(.caption.weight(.semibold))
                 }
                 Button {
@@ -149,6 +152,10 @@ struct AgentBar: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
+    private var canUndo: Bool {
+        billBeforeAgent != nil && fingerprintAfterAgent == bill.fingerprint
+    }
+
     private func saveName() {
         // server rejects names over 40 chars
         let name = String(nameDraft.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Bill.maxNameLength))
@@ -157,7 +164,8 @@ struct AgentBar: View {
 
     private func send() async {
         let text = trimmedMessage
-        guard !text.isEmpty else { return }
+        // a quick double tap can start two sends before the button disables
+        guard !text.isEmpty, !isWorking else { return }
         if userName.isEmpty { saveName() }
 
         isWorking = true
@@ -187,6 +195,7 @@ struct AgentBar: View {
                 reply = response.reply
                 actions = response.actions
             }
+            fingerprintAfterAgent = bill.fingerprint
             history.append(ChatTurn(role: "user", text: text))
             history.append(ChatTurn(role: "assistant", text: response.reply))
             history = Array(history.suffix(10))
@@ -198,11 +207,12 @@ struct AgentBar: View {
     }
 
     private func undo() {
-        guard let previous = billBeforeAgent else { return }
+        guard let previous = billBeforeAgent, canUndo else { return }
         withAnimation {
             bill.apply(previous)
             history = historyBeforeAgent
             billBeforeAgent = nil
+            fingerprintAfterAgent = nil
             reply = nil
             actions = []
         }

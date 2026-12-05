@@ -80,7 +80,7 @@ function instructions(ocrRows: string[]): string {
   return `Read this receipt and submit every line item with submit_receipt.
 
 - One item per printed price. A modifier with its own price (e.g. "Berries & Cream  $12.00") is its own item; a modifier with no price is not.
-- Include fees, surcharges and service charges as items, and discounts or coupons as negative items, because they're part of the subtotal.
+- Include fees, surcharges and service charges listed above the subtotal as items, and discounts or coupons as negative items, because they're part of the subtotal. A gratuity or service charge printed after the subtotal isn't an item.
 - Don't include subtotal, tax, tip, total, payment, card or change lines as items.
 - Use each line's total price ("2 Coffee  8.00" has price 8.00).
 - Match each price to the item on the same printed line. If the photo is tilted, follow the line across carefully.${hint}`;

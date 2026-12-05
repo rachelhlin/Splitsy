@@ -24,6 +24,34 @@ final class BillTests: XCTestCase {
         XCTAssertNil(bill.printedSubtotal)
     }
 
+    func testGratuityOnTheReceiptBecomesTheTip() {
+        let bill = Bill()
+        var withGratuity = receipt([("Burger", "40.00"), ("Pasta", "44.24")], subtotal: "84.24", tax: "6.53")
+        withGratuity.gratuity = Decimal(string: "16.85")
+        bill.load(withGratuity)
+        XCTAssertTrue(bill.usesCustomTip)
+        XCTAssertEqual(bill.tip, Decimal(string: "16.85"))
+        XCTAssertEqual(bill.receiptGratuity, Decimal(string: "16.85"))
+
+        // the next receipt has none, so it's back to a percent
+        bill.load(receipt([("Latte", "5.25")], subtotal: nil, tax: nil))
+        XCTAssertFalse(bill.usesCustomTip)
+        XCTAssertNil(bill.receiptGratuity)
+    }
+
+    func testRemovingSomeoneLeavesTheirItemsUnassigned() {
+        let bill = Bill()
+        bill.load(receipt([("Burger", "12.00"), ("Fries", "6.00")], subtotal: nil, tax: nil))
+        bill.addPerson(named: "Rachel")
+        bill.addPerson(named: "Sam")
+        bill.toggle(bill.people[1], on: bill.items[0])
+        bill.toggleEveryone(on: bill.items[1])
+        bill.removePerson(bill.people[1])
+        XCTAssertEqual(bill.unassignedItems.map(\.name), ["Burger"])
+        XCTAssertEqual(bill.shares().map(\.subtotal), [6])
+        XCTAssertEqual(bill.unassignedTotal + bill.shares()[0].total, bill.grandTotal)
+    }
+
     func testResetStartsANewSession() {
         let bill = Bill()
         let before = bill.sessionID

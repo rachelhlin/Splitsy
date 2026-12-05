@@ -27,10 +27,20 @@ const fail = (msg: string): never => {
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+// Counts characters the way Swift does, so "🍔" is 1, not 2. The app cuts names to 40 Swift
+// characters, and names with emoji were being rejected here as too long.
+const segmenter = new Intl.Segmenter();
+export const textLength = (s: string): number => {
+  let n = 0;
+  for (const _ of segmenter.segment(s)) n++;
+  return n;
+};
+
 function str(v: unknown, field: string, max: number, { min = 1, trim = true } = {}): string {
   if (typeof v !== "string") fail(`${field} must be text`);
   const s = trim ? (v as string).trim() : (v as string);
-  if (s.length < min || s.length > max) fail(`${field} must be ${min}-${max} characters`);
+  const length = textLength(s);
+  if (length < min || length > max) fail(`${field} must be ${min}-${max} characters`);
   return s;
 }
 

@@ -58,7 +58,9 @@ struct TaxTipView: View {
             } header: {
                 Text("Tip")
             } footer: {
-                if !bill.itemsLeftOutOfTip.isEmpty {
+                if let gratuity = bill.receiptGratuity, bill.usesCustomTip {
+                    Text("The receipt already includes \(gratuity, format: .usd) for gratuity or service, so that's the tip.")
+                } else if !bill.itemsLeftOutOfTip.isEmpty {
                     Text("Nobody pays tip on items that are switched off.")
                 }
             }

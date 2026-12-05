@@ -1,7 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { randomUUID } from "node:crypto";
 import { type Bill, computeSplit, dollars, subtotalCents, tipCents, tippableCents, toCents } from "./bill.js";
-import { LIMITS } from "./validate.js";
+import { LIMITS, textLength } from "./validate.js";
 
 // Claude decides who had what, all the math happens in code
 export const tools: Anthropic.Tool[] = [
@@ -149,7 +149,7 @@ export class BillSession {
   private addPeople(names: unknown) {
     if (!Array.isArray(names) || names.length === 0) throw new ToolError("names must be a non-empty list");
     const clean = names.map((raw) => (typeof raw === "string" ? raw.trim() : ""));
-    if (clean.some((n) => n.length === 0 || n.length > LIMITS.nameLength)) {
+    if (clean.some((n) => n.length === 0 || textLength(n) > LIMITS.nameLength)) {
       throw new ToolError(`Each name must be 1-${LIMITS.nameLength} characters`);
     }
     const newCount = new Set(clean.filter((n) => !this.bill.people.some((p) => p.name.toLowerCase() === n.toLowerCase())).map((n) => n.toLowerCase())).size;

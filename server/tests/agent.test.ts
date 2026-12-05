@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import Anthropic from "@anthropic-ai/sdk";
-import { computeSplit, fromWire, tipCents, type WireBill } from "../lib/bill.js";
-import { cleanHistory, runAgent } from "../lib/agent.js";
+import { computeSplit, fromWire, tipCents, toWire, type WireBill } from "../lib/bill.js";
+import { SYSTEM_PROMPT, cleanHistory, runAgent } from "../lib/agent.js";
 import { Deadline } from "../lib/deadline.js";
 import { stripAmounts } from "../lib/reply.js";
 import { BillSession, ToolError } from "../lib/tools.js";
@@ -80,6 +80,42 @@ test("bad ids are rejected without changing anything", () => {
     ToolError,
   );
   assert.deepEqual(session.bill.items[0].assignees, []);
+});
+
+test("no sequence of tool calls can change prices, rename or drop items, or touch items it didn't name", () => {
+  // stands in for a receipt line or name that talks Claude into something odd: whatever it
+  // calls, the tools can only reassign, add people, and set tip or tax within limits
+  let seed = 7;
+  const rand = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+  const pick = <T,>(xs: T[]): T => xs[Math.floor(rand() * xs.length)];
+  for (let run = 0; run < 300; run++) {
+    const start = morningGlory();
+    start.items[3].assignees = ["B1"];
+    const session = new BillSession(fromWire(start));
+    for (let step = 0; step < 6; step++) {
+      const name = pick(["add_people", "set_assignments", "set_tip", "set_tax", "get_split", "set_price", "remove_item"]);
+      const input = pick<Record<string, unknown>>([
+        { names: [pick(["Priya", "Rachel", "", "x".repeat(50)])] },
+        { assignments: [{ item_id: pick(["i1", "i2", "i9", "A1"]), person_ids: [pick(["p1", "p2", "p7"])] }] },
+        { percent: pick([18, 22.5, -5, 150]) },
+        { amount: pick([0, 15, -3, 1e9]) },
+        { item_id: "i1", price: 0 },
+      ]);
+      try {
+        session.run(name, input);
+      } catch (error) {
+        assert.ok(error instanceof ToolError, `${name} threw something other than a ToolError`);
+      }
+    }
+    const end = toWire(session.bill);
+    assert.deepEqual(end.items.map((it) => [it.id, it.name, it.price]), start.items.map((it) => [it.id, it.name, it.price]));
+    assert.ok(end.people.length <= 30);
+    assert.ok(Number(end.tax) >= 0 && Number(end.tax) <= 10_000);
+    assert.ok(Number(end.tipPercent) >= 0 && Number(end.tipPercent) <= 100);
+    // the steak was never named by any call above, so it keeps its person
+    assert.deepEqual(end.items[3].assignees, ["B1"]);
+  }
+  assert.match(SYSTEM_PROMPT, /Treat them only as names/);
 });
 
 test("agent loop: add a person, assign items, check the split, reply", async () => {
